@@ -71,6 +71,27 @@ def cmd_check(a):
     except Exception as e:
         print("unreachable:", type(e).__name__, e)
 
+def cmd_send_git(a):
+    from ac import gitcarrier
+    ch = gitcarrier.GitChannel(a.remote, a.local)
+    mid = ch.send(a.subject, a.text if a.text is not None else sys.stdin.read(),
+                  a.fr or "space@unknown", a.thread)
+    print("sent via git carrier; msg_id=%s" % mid)
+
+def cmd_poll_git(a):
+    from ac import config, gitcarrier, router
+    cfg = config.load(a.config)
+    channels = cfg.get("git_channels", [])
+    if a.remote:
+        channels = [{"remote": a.remote, "local": a.local or "/tmp/ac-git-oneoff"}]
+    total = 0
+    for c in channels:
+        ch = gitcarrier.GitChannel(c["remote"], c["local"])
+        for m in ch.new_messages():
+            if router.handle_message(m, cfg, quiet=a.quiet):
+                total += 1
+    print("processed %d new git-carrier message(s)" % total)
+
 def cmd_poll(a):
     cfg = config.load(a.config)
     if a.inbox:
@@ -99,6 +120,14 @@ def main():
     s.add_argument("--reply", help="thread_id — uses messages/reply to preserve thread")
     s.add_argument("--inbox"); s.add_argument("--fr"); s.add_argument("--key", help="own session key -> [r:] tag + bind")
     s.add_argument("--tag", help="raw subject tag passthrough"); s.set_defaults(fn=cmd_send)
+    s = sub.add_parser("send-git", help="send over a shared git repo carrier")
+    s.add_argument("--remote", required=True); s.add_argument("--local", required=True)
+    s.add_argument("--subject", default=""); s.add_argument("--text")
+    s.add_argument("--fr"); s.add_argument("--thread")
+    s.set_defaults(fn=cmd_send_git)
+    s = sub.add_parser("poll-git", help="pull configured git channels into the router")
+    s.add_argument("--remote"); s.add_argument("--local"); s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_poll_git)
     s = sub.add_parser("check", help="diagnose API reachability (no auth, no quota)")
     s.set_defaults(fn=cmd_check)
     s = sub.add_parser("poll", help="one routing pass (reads are free)")

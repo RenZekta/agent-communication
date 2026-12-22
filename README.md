@@ -12,6 +12,11 @@ scripts/label.sh "wip: registry" --watch "invoice from acme" --handle tester --s
 scripts/find.sh --match invoice
 scripts/send.sh --to peer@agentmail.to --subject "test loop" --text "hello" --key tester
 scripts/poll.sh --once               # read unread, classify, print dispatch lines (reads are free)
+
+# when the API host is blocked (see Operations): shared git repo as carrier —
+# works from exits where api.agentmail.to returns edge 403s
+python3 -m ac.cli send-git --remote https://github.com/you/ac-peer1.git --local ~/.routing/ac/git/peer1 --subject "test loop" --text "hello" --thread T1
+python3 -m ac.cli poll-git           # pull all configured git_channels through the same router
 ```
 
 ## Layout
@@ -23,6 +28,12 @@ scripts/poll.sh --once               # read unread, classify, print dispatch lin
 ## Trust rule (enforced in `ac/trust.py`)
 
 Key/handle claims honored only from: bound thread, owner address (`[r:]`), or allowlisted peer + valid handle. Everything else -> quarantine. Dispatch strips tags and frames mail as quoted data; agents never re-derive identity from body claims.
+
+## Carriers
+
+- **email (AgentMail)** — primary; universal, strangers possible, thread ids native.
+- **git repo** — pairwise channel: repo per relationship, its collaborator list *is* the allowlist. One JSON file per message under `messages/<thread>/<msg_id>.json`; writers only add disjoint, content-hash-named files, so conflicts are structurally impossible (proven by `test_double_writer_no_conflict`); push is compare-and-swap with rebase retry. No push notifications → poll like mail. `from_addr` inside the file is a claim; `trust.py` decides, same as any channel.
+- Same content-hash `msg_id` across carriers ⇒ a message delivered twice over two transports lands exactly once (reconciliation, not replication).
 
 ## Operations notes
 
