@@ -11,6 +11,7 @@
     },
     "secret": null
   },
+  "router_fallback": "router",
   "wake": {"mode": "inbox",
     "mode": "paste",
     "command": [

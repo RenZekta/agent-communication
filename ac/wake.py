@@ -37,7 +37,7 @@ def _load_env_file(path):
         pass
     return out
 
-def _is_self(from_addr, cfg):
+def is_self(from_addr, cfg):
     f = (from_addr or "").lower()
     return any(f == i.lower() for i in cfg.get("inboxes", []))
 
@@ -48,7 +48,7 @@ def maybe_wake(key, text, cfg, rec):
     mode = entry.get("wake") or w.get("mode", "paste")
     if mode == "paste":
         return None
-    if _is_self(rec.get("from"), cfg):
+    if is_self(rec.get("from"), cfg):
         return {"ok": False, "skipped": "self-sent (loop guard)"}
     if mode == "inbox":
         d = os.path.join(util.state_dir(), "inbox", key)

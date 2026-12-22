@@ -59,6 +59,25 @@ def cmd_send(a):
 def cmd_endpoint(a):
     endpoint.serve(bind=a.bind, port=a.port, config_path=a.config, quiet=a.quiet)
 
+def cmd_bind(a):
+    from ac import threads
+    threads.bind(a.thread, a.key)
+    print("bound thread %s -> session %s" % (a.thread, a.key))
+
+def cmd_reclassify(a):
+    cfg = config.load(a.config)
+    rec = None
+    for r in reversed(router.recent("quarantine.jsonl", 1000)):
+        if r.get("msg_id") == a.msg_id:
+            rec = r
+            break
+    if rec is None:
+        sys.exit("msg_id %s not in quarantine" % a.msg_id)
+    m = {"from_addr": rec.get("from", ""), "subject": rec.get("subject", ""),
+         "body": rec.get("body", ""), "thread_id": a.thread or rec.get("thread_id")}
+    out = router.handle_message(m, cfg, force=True)
+    print(json.dumps(out))
+
 def cmd_logpush(a):
     print(json.dumps(logcarrier.publish(config.load(a.config))))
 
@@ -172,6 +191,14 @@ def main():
     s.set_defaults(fn=cmd_find)
     s = sub.add_parser("prune")
     s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)
+    s = sub.add_parser("bind", help="bind a thread to a session key (fallback router resolution step)")
+    s.add_argument("--thread", required=True)
+    s.add_argument("--key", required=True)
+    s.set_defaults(fn=cmd_bind)
+    s = sub.add_parser("reclassify", help="re-route a quarantined message after binding a thread")
+    s.add_argument("msg_id")
+    s.add_argument("--thread", help="override thread when the message had none")
+    s.set_defaults(fn=cmd_reclassify)
     s = sub.add_parser("threads", help="show thread binds")
     s.set_defaults(fn=cmd_threads)
     s = sub.add_parser("send", help="outbound via send path (tags + thread bind)")

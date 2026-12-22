@@ -2,7 +2,7 @@
 import datetime
 import json
 import os
-from . import envelope, trust, util, wake
+from . import envelope, registry, trust, util, wake
 
 def _state(name):
     return os.path.join(util.state_dir(), name)
@@ -18,10 +18,10 @@ def mark_processed(mid):
     with open(_state("processed_ids.txt"), "a") as f:
         f.write(mid + "\n")
 
-def handle_message(m, cfg, quiet=False):
+def handle_message(m, cfg, quiet=False, force=False):
     m = dict(m)
     m["msg_id"] = envelope.msg_id(m.get("subject", ""), m.get("body", ""), m.get("from_addr", ""))
-    if is_processed(m["msg_id"]):
+    if not force and is_processed(m["msg_id"]):
         return None
     action, detail = trust.classify(m, cfg)
     rec = {"msg_id": m["msg_id"], "ts": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -44,12 +44,63 @@ def handle_message(m, cfg, quiet=False):
             if wres is not None:
                 print("  [wake %s]" % ("ok" if wres.get("ok") else "FAILED: %s" % (wres.get("error") or wres.get("skipped") or "exit %s" % wres.get("exit"))))
     else:
+        rec["body"] = m.get("body", "")  # full text stays LOCAL; the log plane never projects it
+        fb = fallback_deliver(m, cfg, detail)
+        if fb:
+            rec["fallback"] = fb
         util.jsonl_append(_state("quarantine.jsonl"), rec)
         if not quiet:
             print("[quarantine] %s :: %s (%s)" % (m.get("from_addr"), m.get("subject", "")[:80], detail))
     mark_processed(m["msg_id"])
     return rec
 
+def registry_digest():
+    lines = []
+    for e in sorted(registry.all(), key=lambda x: x.get("key", "")):
+        bits = [e.get("label", "")]
+        if e.get("handle"): bits.append("handle=" + e["handle"])
+        if e.get("watching_for"): bits.append("watches=" + e["watching_for"])
+        lines.append("  %s :: %s" % (e.get("key"), " | ".join(x for x in bits if x)))
+    return "\n".join(lines) or "  (empty)"
+
+def fallback_deliver(m, cfg, reason):
+    """Unrouted mail goes to the fallback router AGENT session's mailbox - 
+    semantic matching is the model's job; the daemon only routes exact keys.
+    The agent resolves with bind + reclassify, which teaches the daemon the
+    rule for future traffic on this thread."""
+    key = cfg.get("router_fallback")
+    if not key:
+        return None
+    if wake.is_self(m.get("from_addr"), cfg):
+        return None
+    d = os.path.join(util.state_dir(), "inbox", key)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, m["msg_id"] + ".md")
+    with open(path, "w") as f:
+        f.write(fallback_text(m, reason))
+    return path
+
+def fallback_text(m, reason):
+    body = "\n".join("> " + l for l in (m.get("body") or "").splitlines())
+    return "\n".join([
+        "AC: unrouted message awaiting a routing decision (daemon rule: %s)" % reason,
+        "",
+        "from: %s" % (m.get("from_addr") or ""),
+        "thread: %s" % (m.get("thread_id") or "(none)"),
+        "msg_id: %s" % m["msg_id"],
+        "subject: %s" % (m.get("subject") or ""),
+        "",
+        body,
+        "",
+        "Known sessions (key :: label):",
+        registry_digest(),
+        "",
+        "Resolve by judgment, then teach the daemon so this thread arrives directly:",
+        "1. pick the target session key, or label a new one (ac label <key> \"desc\" --wake inbox)",
+        "2. ac bind --thread <thread> --key <key>   (skip if thread is none)",
+        "3. ac reclassify <msg_id> [--thread <id>]",
+        "4. if nothing fits, leave it quarantined and surface it to the owner.",
+    ]) + "\n"
 def poll_once(cfg, api, quiet=False):
     n = 0
     for inbox in cfg.get("inboxes", []):
