@@ -1,6 +1,6 @@
 # agent-communication
 
-Harness-agnostic message routing over AgentMail + tailnet - Tier-0/1 implementation of the AgentMail Router Agent design (vault note: `Current-Projects/AgentMail-RouterAgent.md`; condensed copy in `docs/DESIGN.md`).
+Harness-agnostic message routing over AgentMail + tailnet - Tier-0/1 implementation of the AgentMail Router Agent design (condensed design in `docs/DESIGN.md`).
 
 The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are three functions only: `wake()`, `session_id()`, `search()`. Today's `wake()` is Tier 0: the router prints paste-ready dispatch lines.
 

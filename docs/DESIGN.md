@@ -1,7 +1,6 @@
 > Mirror of vault note `Current-Projects/AgentMail-RouterAgent.md` — edit there; re-copy after changes.
 > This copy exists so the repo is self-contained for sharing with peers on other harnesses.
 
-[[Current-Projects]]
 
 ---
 tags: [project, agentmail, dsh, routing]

@@ -92,6 +92,7 @@ Operations notes, not added to the suite.
 
 ## Repo hygiene
 
+- The repo never references where the private design notes live (no vault/notebook names, note titles, or local paths to them); `docs/DESIGN.md` stands on its own.
 - `config.json` and `state/` are gitignored and personal; real values live
   outside the repo (`$AC_STATE_DIR`, key files, `~/.routing/ac/env`).
 - Before pushing, confirm nothing personal or secret slipped in: grep the
