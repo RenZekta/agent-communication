@@ -47,6 +47,8 @@ changelog.
 - Do not write descriptions as if explaining them to the developer. No
   feature-by-feature changelogs of what a pass added.
 - Comment rules apply to all writing, strings, CLI help, printed output.
+- Avoid obvious and self-explanatory descriptions (BAD: "Board mode shows the
+  board", "paste wake mode means nothing wakes").
 - Write concisely. Nobody wants to read gigantic blocks of text.
 
 ## Code style
@@ -61,8 +63,8 @@ changelog.
 - Prefer extending an existing helper over adding a parallel one that does
   almost the same thing.
 - No em dashes, curly quotes, or other non-ASCII punctuation in code,
-  comments, strings, or README - plain ASCII only. (docs/DESIGN.md is a
-  mirror of the design note; it keeps the note's own typography.)
+  comments, strings, or README - plain ASCII only. (docs/DESIGN.md keeps its
+  own typographic symbols such as section signs and arrows.)
 
 ## The most bug-prone seams
 
