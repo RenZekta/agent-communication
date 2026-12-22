@@ -6,7 +6,7 @@
  * @module @local/ac-harness
  */
 import { execFile } from 'node:child_process'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -47,7 +47,61 @@ const RESULT = {
 const out = (value) => ({ result: JSON.stringify(value) })
 const jsonOut = { schema: RESULT, render: (_a, v) => [{ type: 'text', text: v.result }] }
 
+
+/**
+ * Relay watcher: drains <state>/relay/*.md handoffs the daemon dropped for
+ * wake=relay sessions and steers them into the live sessions named by the
+ * registry (dsh:<id> notes). This is a Host service inside the harness, not
+ * an agent: no model turn is spent moving mail, and no LLM is trusted to
+ * follow the routing the daemon already resolved. Failed lookups move the
+ * handoff to relay/failed/ for a human; busy targets are retried next tick.
+ */
+async function moveTo(src, dir, name) {
+  await mkdir(dir, { recursive: true })
+  await rename(src, join(dir, name))
+}
+
+async function relayTick(ctx) {
+  const { stateDir } = await acEnv()
+  const dir = join(stateDir, 'relay')
+  let names
+  try { names = (await readdir(dir)).filter(f => f.endsWith('.md')).sort() } catch { return }
+  for (const name of names.slice(0, 10)) {
+    const path = join(dir, name)
+    try {
+      const raw = await readFile(path, 'utf8')
+      const m = raw.match(/^AC relay for key '([^']+)'/)
+      const sep = raw.indexOf('\n\n')
+      if (!m || sep < 0) { await moveTo(path, join(dir, 'failed'), name); continue }
+      let id
+      try {
+        const e = JSON.parse(await readFile(join(stateDir, 'sessions', m[1] + '.json'), 'utf8'))
+        if ((e.notes || '').startsWith('dsh:')) id = e.notes.slice(4)
+      } catch { /* missing entry: poison below */ }
+      if (!id || ctx.workspaceRegistry.archivedSessionIds.includes(id)) { await moveTo(path, join(dir, 'failed'), name); continue }
+      const found = await ctx.sessionController.resolveAgent(id)
+      if ('error' in found) continue // busy or owned elsewhere: retry next tick
+      const message = createUserMessage({
+        content: [{ type: 'text', text: raw.slice(sep + 2) }],
+        source: { kind: 'ac-mail', producer: 'ac-harness' },
+      })
+      if (typeof found.agent.followup === 'function') found.agent.followup(message)
+      else found.agent.steer(message)
+      await moveTo(path, join(dir, 'sent'), name)
+      await writeFile(join(dir, 'sent', name + '.ok.json'), JSON.stringify({ message_id: message.id, at: new Date().toISOString() }))
+    } catch { /* leave the handoff in place; next tick retries */ }
+  }
+}
 export function apply(ctx) {
+  // one watcher per Host process: a re-imported module instance takes over the
+  // slot, so toggles cannot stack duplicate pollers
+  globalThis.__acRelayTimer?.clear?.()
+  const timer = setInterval(() => {
+    if (globalThis.__acRelayTimer !== timer) return
+    relayTick(ctx).catch(() => { /* config absent or Host busy: next tick */ })
+  }, 6000)
+  timer.unref?.()
+  globalThis.__acRelayTimer = timer
   ctx.tools.register(defineTool({
     name: 'ac_register',
     host: 'independent',

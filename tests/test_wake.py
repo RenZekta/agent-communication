@@ -36,20 +36,21 @@ class Wake(unittest.TestCase):
         r2 = wake.maybe_wake("inboxed", text, cfg, {"from": "friend@y.com", "msg_id": "m2"})
         self.assertTrue(r2["path"].endswith("m2.md") and r2["path"] != r["path"])
 
-    def test_relay_hands_off_to_router_agent(self):
-        registry.label("relayed", "relay target", wake="relay")
-        cfg = {"owner_address": "hub@example.com", "inboxes": ["hub@example.com"],
-               "wake": {"mode": "paste"}, "router_fallback": "router"}
+    def test_relay_drops_handoff_for_harness_watcher(self):
+        registry.label("relayed", "relay target", wake="relay", notes="dsh:sess-123")
+        cfg = {"owner_address": "hub@example.com", "inboxes": ["hub@example.com"]}
         r = wake.maybe_wake("relayed", "dispatch body", cfg,
                             {"from": "friend@y.com", "msg_id": "r1"})
         self.assertTrue(r["ok"])
         self.assertEqual(r["delivered"], "relay")
         text = open(r["path"]).read()
-        self.assertIn("ac_deliver", text)
-        self.assertIn("session key 'relayed'", text)
+        self.assertIn("watcher", text)
+        self.assertIn("key 'relayed'", text)
         self.assertIn("dispatch body", text)
-        # no router_fallback -> explicit failure, never a silent drop
-        r2 = wake.maybe_wake("relayed", "x", {"inboxes": []}, {"msg_id": "r2"})
+        self.assertIn("relay" + os.sep, r["path"])
+        # target without dsh:<id> -> explicit failure, never a silent drop
+        registry.label("nohost", "no session id", wake="relay")
+        r2 = wake.maybe_wake("nohost", "x", cfg, {"msg_id": "r2"})
         self.assertFalse(r2["ok"])
 
     def test_headless_wake_runs(self):
