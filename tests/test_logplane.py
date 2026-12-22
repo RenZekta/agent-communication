@@ -41,6 +41,7 @@ class LogPlane(unittest.TestCase):
     def test_mask_addr(self):
         self.assertEqual(logcarrier.mask_addr("nekit@x.com"), "n***@x.com")
         self.assertEqual(logcarrier.mask_addr("garbage"), "***")
+        self.assertEqual(logcarrier.mask_addr("Mailbot <hub@x.com>"), "h***@x.com")
 
     def test_publish_and_remote_view(self):
         rec = self._mk_event("logplane one")

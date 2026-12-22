@@ -14,6 +14,7 @@ by content hash, so the disjoint-add rule keeps writers non-conflicting.
 import glob
 import json
 import os
+import re
 import socket
 
 from . import gitcarrier, util
@@ -28,6 +29,10 @@ def _node(cfg):
 
 def mask_addr(addr):
     a = (addr or "").strip()
+    # display-name form "Name <a@b>" -> keep only the address part
+    m = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", a)
+    if m:
+        a = m.group(0)
     if "@" not in a:
         return "***"
     name, _, domain = a.partition("@")
