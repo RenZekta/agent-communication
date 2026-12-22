@@ -9,7 +9,7 @@ def cmd_label(a):
     if not key:
         sys.exit("need session key: --key K or AC_SESSION env (the session_id() seam)")
     e = registry.label(key, a.text, watch=a.watch, handle=a.handle, notes=a.notes,
-                       share_with=a.share_with)
+                       share_with=a.share_with, wake=a.wake)
     print("labeled %s @ %s" % (e["key"], e["updated"]))
 
 def cmd_find(a):
@@ -108,6 +108,7 @@ def main():
     s.add_argument("text")
     s.add_argument("--key"); s.add_argument("--watch"); s.add_argument("--handle")
     s.add_argument("--notes"); s.add_argument("--share-with", action="append")
+    s.add_argument("--wake", choices=["paste", "headless"])
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
     s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")

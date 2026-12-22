@@ -13,13 +13,14 @@ def _p(key):
 def valid_key(key):
     return re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", key or "") is not None
 
-def label(key, text, watch=None, handle=None, notes=None, share_with=None):
+def label(key, text, watch=None, handle=None, notes=None, share_with=None, wake=None):
     if not valid_key(key):
         raise ValueError("bad session key: %r" % key)
     e = util.read_json(_p(key), {}) or {}
     e.update({"key": key,
               "updated": datetime.datetime.now().isoformat(timespec="seconds"),
               "label": text})
+    if wake: e["wake"] = wake
     if watch is not None: e["watching_for"] = watch
     if handle is not None: e["handle"] = handle
     if notes is not None: e["notes"] = notes

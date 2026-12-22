@@ -36,6 +36,13 @@ Key/handle claims honored only from: bound thread, owner address (`[r:]`), or al
 - Same content-hash `msg_id` across carriers ⇒ a message delivered twice over two transports lands exactly once (reconciliation, not replication).
 - GitHub operational etiquette: batch sends into few pushes (one commit per batch is plenty); private repos are fine for this under fair use. For *unattended* machines use a **fine-grained PAT scoped to the single carrier repo with Contents:read/write** — never an account-wide token (the per-inbox scoped-key principle applied to carriers). If payload confidentiality from the code host matters, encrypt the JSON body (e.g. age) before committing; `git log` in the repo remains the space's human-readable board.
 
+## Wake (Tier 1)
+
+- Default `paste`: every dispatch prints a ready-to-paste block and lands in `outbox_paste.jsonl` for a human/agent to relay — works with any harness.
+- `headless` mode runs `wake.command` with the dispatch text on **stdin** (never argv — no injection surface) plus `AC_TARGET`/`AC_MSG_ID` env. Any harness with a one-shot CLI fits: `dsh headless "$(cat)"` for DeepSeek Harness, a wrapper script for anything else. Per-session override wins over the config default (`label --wake`).
+- **Loop guard**: messages whose sender is one of our own inboxes never wake — a session answering via AC cannot re-trigger itself into an infinity loop.
+- Secrets: `wake.env_file` (default `~/.routing/ac/env`, `KEY=VALUE` lines) is merged into the adapter environment. For `dsh headless` that's where `DEEPSEEK_API_KEY` goes — the headless profile resolves credentials from its own namespace, not the GUI's; the env var is the documented fallback for launched processes.
+
 ## Operations notes
 
 - `scripts/` + `python3 -m ac.cli check` — API reachability diagnosis. Known real-world case: `api.agentmail.to` (and `api.agentmail.eu`) can return CloudFront HTML-403 for some source IPs/regions — the CDN refuses before the API sees the request. The client is proxy-aware: set `HTTPS_PROXY`; alternatively poll/send from a machine with an allowed exit and pull results over the tailnet.

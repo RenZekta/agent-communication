@@ -1,6 +1,6 @@
 """Match priority + Tier-0 dispatch (paste lines + logs). No model, no harness."""
 import os
-from . import envelope, trust, util
+from . import envelope, trust, util, wake
 
 def _state(name):
     return os.path.join(util.state_dir(), name)
@@ -31,10 +31,15 @@ def handle_message(m, cfg, quiet=False):
             "msg_id": m["msg_id"], "thread_id": m.get("thread_id"),
             "from_addr": m.get("from_addr", ""), "subject": m.get("subject", ""),
             "body": m.get("body", "")})
+        wres = wake.maybe_wake(key, text, cfg, rec)
+        if wres is not None:
+            rec["wake"] = wres
         util.jsonl_append(_state("dispatch_log.jsonl"), rec)
         util.jsonl_append(_state("outbox_paste.jsonl"), {"msg_id": m["msg_id"], "dispatch": text})
         if not quiet:
             print(text)
+            if wres is not None:
+                print("  [wake %s]" % ("ok" if wres.get("ok") else "FAILED: %s" % (wres.get("error") or wres.get("skipped") or "exit %s" % wres.get("exit"))))
     else:
         util.jsonl_append(_state("quarantine.jsonl"), rec)
         if not quiet:
