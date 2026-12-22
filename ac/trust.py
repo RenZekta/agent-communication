@@ -10,14 +10,14 @@ def classify(msg, cfg):
     owner = (cfg.get("owner_address") or "").strip().lower()
     tid = msg.get("thread_id")
 
-    # 1. bound thread — exact routing learned at send time, sender-agnostic
+    # 1. bound thread - exact routing learned at send time, sender-agnostic
     k = threads.lookup(tid)
     if k:
         return ("dispatch", "bound-thread:" + k)
 
     claims = envelope.parse(msg.get("subject", ""), msg.get("body", ""))
 
-    # 2. [r:] key claim — honored only from the verified owner address
+    # 2. [r:] key claim - honored only from the verified owner address
     for k in claims["r"]:
         if owner and sender == owner:
             if registry.get(k):
@@ -25,13 +25,13 @@ def classify(msg, cfg):
             return ("quarantine", "unknown-key-from-owner:" + k)
         # third-party r-claims are untrusted data; fall through
 
-    # 3. [h:] handle claim — honored only from share_with allowlisted peers
+    # 3. [h:] handle claim - honored only from share_with allowlisted peers
     for h in claims["h"]:
         e = registry.by_handle(h)
         if e and sender in [s.lower() for s in e.get("share_with", [])]:
             return ("dispatch", "peer-handle:" + e["key"])
 
-    # 4. watching_for — declared future interest, regex per ';'-separated pattern
+    # 4. watching_for - declared future interest, regex per ';'-separated pattern
     text = (msg.get("subject", "") + "\n" + msg.get("body", ""))[:4000]
     for e in registry.all():
         w = e.get("watching_for")

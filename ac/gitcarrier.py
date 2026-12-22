@@ -1,10 +1,10 @@
 """Git carrier: pairwise, append-only message channel over a shared git repo.
 
-Channel layout: messages/<thread_id>/<msg_id>.json — ONE file per message,
+Channel layout: messages/<thread_id>/<msg_id>.json - ONE file per message,
 named by content hash. Writers only ADD disjoint files, so merges never touch
 the same line: simultaneous writers cannot conflict, structurally. Push is
 compare-and-swap; a rejected push retries after rebase. Receivers poll the
-channel and feed messages into the same trust/router pipeline as email —
+channel and feed messages into the same trust/router pipeline as email --
 dedup is content-hash, so one message sent over two carriers lands once.
 """
 import os
@@ -68,7 +68,7 @@ class GitChannel:
                     self._sync()
                 except RuntimeError:
                     pass
-        raise RuntimeError("push rejected after retries — remote history changed unexpectedly")
+        raise RuntimeError("push rejected after retries - remote history changed unexpectedly")
 
     def new_messages(self, limit=50):
         self.ensure()

@@ -16,7 +16,7 @@ def cmd_find(a):
     for e in registry.find(since_days=a.since, match=a.match, key=a.key):
         w = " [watch: %s]" % e["watching_for"] if e.get("watching_for") else ""
         h = " [handle: %s]" % e["handle"] if e.get("handle") else ""
-        print("%s · %s · %s%s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), h, w))
+        print("%s | %s | %s%s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), h, w))
 
 def cmd_prune(a):
     r = registry.prune(a.days)
@@ -80,7 +80,7 @@ def cmd_check(a):
     req = urllib.request.Request(probe, headers={"User-Agent": "agent-communication-check"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
-            print("api_base reachable (HTTP %d) — auth not tested" % r.status)
+            print("api_base reachable (HTTP %d) - auth not tested" % r.status)
     except urllib.error.HTTPError as e:
         body = e.read()[:120].decode(errors="replace")
         if e.code == 403 and "CloudFront" in body:
@@ -141,7 +141,7 @@ def main():
     s.set_defaults(fn=cmd_threads)
     s = sub.add_parser("send", help="outbound via send path (tags + thread bind)")
     s.add_argument("--to"); s.add_argument("--subject", default=""); s.add_argument("--text")
-    s.add_argument("--reply", help="thread_id — uses messages/reply to preserve thread")
+    s.add_argument("--reply", help="thread_id - uses messages/reply to preserve thread")
     s.add_argument("--inbox"); s.add_argument("--fr"); s.add_argument("--key", help="own session key -> [r:] tag + bind")
     s.add_argument("--tag", help="raw subject tag passthrough"); s.set_defaults(fn=cmd_send)
     s = sub.add_parser("send-git", help="send over a shared git repo carrier")
