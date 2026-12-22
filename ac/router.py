@@ -2,7 +2,7 @@
 import datetime
 import json
 import os
-from . import envelope, registry, trust, util, wake
+from . import addr, envelope, registry, threads, trust, util, wake
 
 def _state(name):
     return os.path.join(util.state_dir(), name)
@@ -18,6 +18,39 @@ def mark_processed(mid):
     with open(_state("processed_ids.txt"), "a") as f:
         f.write(mid + "\n")
 
+def is_delivered(mid, key):
+    """Per-recipient gate: a fan-out message must reach each member exactly
+    once even if the poller re-delivers it; the bare msg_id gate above still
+    covers whole-message re-processing."""
+    tag = mid + "@" + key
+    try:
+        with open(_state("processed_ids.txt")) as f:
+            return tag in set(x.strip() for x in f)
+    except FileNotFoundError:
+        return False
+
+def mark_delivered(mid, key):
+    with open(_state("processed_ids.txt"), "a") as f:
+        f.write(mid + "@" + key + "\n")
+
+def resolve_targets(key):
+    """Expand a resolved key into the list that actually receives it:
+    groups expand to members (recursively, cycles tolerated), plain keys
+    return themselves. Members may be local keys or key@node addresses."""
+    out, seen = [], set()
+    def walk(k):
+        if k in seen:
+            return
+        seen.add(k)
+        e = registry.get(addr.local_part(k)) if "@" not in k else None
+        ms = (e or {}).get("members")
+        if ms:
+            for m in ms:
+                walk(m)
+        else:
+            out.append(k)
+    walk(key)
+    return out
 def handle_message(m, cfg, quiet=False, force=False):
     m = dict(m)
     m["msg_id"] = envelope.msg_id(m.get("subject", ""), m.get("body", ""), m.get("from_addr", ""))
@@ -30,19 +63,26 @@ def handle_message(m, cfg, quiet=False, force=False):
            "subject": m.get("subject", "")}
     if action == "dispatch":
         reason, key = detail.split(":", 1)
-        text = envelope.dispatch_text({"key": key, "reason": reason,
-            "msg_id": m["msg_id"], "thread_id": m.get("thread_id"),
-            "from_addr": m.get("from_addr", ""), "subject": m.get("subject", ""),
-            "body": m.get("body", "")})
-        wres = wake.maybe_wake(key, text, cfg, rec)
-        if wres is not None:
-            rec["wake"] = wres
-        util.jsonl_append(_state("dispatch_log.jsonl"), rec)
-        util.jsonl_append(_state("outbox_paste.jsonl"), {"msg_id": m["msg_id"], "dispatch": text})
-        if not quiet:
-            print(text)
-            if wres is not None:
-                print("  [wake %s]" % ("ok" if wres.get("ok") else "FAILED: %s" % (wres.get("error") or wres.get("skipped") or "exit %s" % wres.get("exit"))))
+        targets = resolve_targets(key)
+        threads.add_participant(m.get("thread_id"), m.get("from_addr", ""))
+        for k in targets:
+            if is_delivered(m["msg_id"], k):
+                continue
+            text = envelope.dispatch_text({"key": k, "reason": reason,
+                "msg_id": m["msg_id"], "thread_id": m.get("thread_id"),
+                "from_addr": m.get("from_addr", ""), "subject": m.get("subject", ""),
+                "body": m.get("body", "")})
+            wres = wake.maybe_wake(k, text, cfg, rec)
+            rec_wake = dict(rec, key=k, wake=wres)
+            util.jsonl_append(_state("dispatch_log.jsonl"), rec_wake)
+            util.jsonl_append(_state("outbox_paste.jsonl"), {"msg_id": m["msg_id"], "key": k, "dispatch": text})
+            mark_delivered(m["msg_id"], k)
+            if rec.get("wake") is None and wres is not None:
+                rec["wake"] = wres  # first member keeps the single-recipient shape
+            if not quiet:
+                print(text)
+                if wres is not None:
+                    print("  [wake %s]" % ("ok" if wres.get("ok") else "FAILED: %s" % (wres.get("error") or wres.get("skipped") or "exit %s" % wres.get("exit"))))
     else:
         rec["body"] = m.get("body", "")  # full text stays LOCAL; the log plane never projects it
         fb = fallback_deliver(m, cfg, detail)

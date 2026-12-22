@@ -19,6 +19,29 @@ def lookup(thread_id):
     rec = (util.read_json(_path(), {}) or {}).get(thread_id)
     return rec["key"] if rec else None
 
+def add_participant(thread_id, addr):
+    """Track who has spoken on a bound thread; replies fan to this set.
+
+    Silently ignores threads that are not bound - participants only make
+    sense once a thread has an owner on our side.
+    """
+    if not thread_id or not addr:
+        return
+    t = util.read_json(_path(), {}) or {}
+    rec = t.get(thread_id)
+    if not rec:
+        return
+    p = rec.setdefault("participants", [])
+    if addr not in p:
+        p.append(addr)
+        util.write_json(_path(), t)
+
+def participants(thread_id):
+    if not thread_id:
+        return []
+    rec = (util.read_json(_path(), {}) or {}).get(thread_id) or {}
+    return list(rec.get("participants", []))
+
 def all_binds():
     return util.read_json(_path(), {}) or {}
 

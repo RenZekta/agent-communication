@@ -64,6 +64,11 @@ def cmd_bind(a):
     threads.bind(a.thread, a.key)
     print("bound thread %s -> session %s" % (a.thread, a.key))
 
+def cmd_group(a):
+    from ac import registry
+    registry.label(a.key, a.desc, members=a.members)
+    print("group %s = %s" % (a.key, ", ".join(a.members)))
+
 def cmd_reclassify(a):
     cfg = config.load(a.config)
     rec = None
@@ -195,7 +200,11 @@ def main():
     s.add_argument("--thread", required=True)
     s.add_argument("--key", required=True)
     s.set_defaults(fn=cmd_bind)
-    s = sub.add_parser("reclassify", help="re-route a quarantined message after binding a thread")
+    s = sub.add_parser("group", help="named fan-out address: traffic routed to GROUP is delivered to every MEMBER (key or key@node)")
+    s.add_argument("key")
+    s.add_argument("desc")
+    s.add_argument("members", nargs="+")
+    s.set_defaults(fn=cmd_group)    s = sub.add_parser("reclassify", help="re-route a quarantined message after binding a thread")
     s.add_argument("msg_id")
     s.add_argument("--thread", help="override thread when the message had none")
     s.set_defaults(fn=cmd_reclassify)
