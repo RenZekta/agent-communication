@@ -20,8 +20,6 @@ export const name = 'ac-harness'
 /** Services used by the AC tools; the plugin stays inactive without them. */
 export const inject = ['tools', 'sessionController', 'workspaceRegistry']
 
-const expand = (p) => p.startsWith('~/') ? join(homedir(), p.slice(2)) : p
-
 async function acEnv() {
   const cfgPath = process.env.AC_CONFIG || join(homedir(), '.routing', 'ac', 'config.json')
   let cfg = {}
@@ -31,11 +29,8 @@ async function acEnv() {
     'the ac repo path is unknown: add "repo": "<absolute path to agent-communication>"',
     'to ' + cfgPath + ' or set AC_REPO',
   ])
-  return {
-    env: { ...process.env, PYTHONPATH: repo, AC_CONFIG: cfgPath,
-           AC_STATE_DIR: process.env.AC_STATE_DIR || join(homedir(), '.routing', 'ac') },
-    stateDir: process.env.AC_STATE_DIR || join(homedir(), '.routing', 'ac'),
-  }
+  const stateDir = process.env.AC_STATE_DIR || join(homedir(), '.routing', 'ac')
+  return { env: { ...process.env, PYTHONPATH: repo, AC_CONFIG: cfgPath, AC_STATE_DIR: stateDir }, stateDir }
 }
 
 async function runAc(args) {
@@ -44,19 +39,22 @@ async function runAc(args) {
   return stdout.trim()
 }
 
-const jsonOut = {
-  render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 1) }],
+const RESULT = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { result: { type: 'string', required: true } },
 }
+const out = (value) => ({ result: JSON.stringify(value) })
+const jsonOut = { schema: RESULT, render: (_a, v) => [{ type: 'text', text: v.result }] }
 
-/** Register this Session so the router can deliver mail to it. */
-function registerTool(ctx) {
+export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'ac_register',
     host: 'independent',
     description:
-      'Register the current Session with the AC router so it can receive mail. Returns the mail key; mail lands as an ordinary incoming message in this Session. Call once per Session.',
+      'Register the current Session with the AC router so it can receive mail. Returns the mail key; dispatched messages arrive in this Session as agent messages. Call once per Session.',
     parameters: {
-      desc: { type: 'string', required: true, description: 'One-line description of what this Session works on; the router and humans match mail against it.' },
+      desc: { type: 'string', required: true, description: 'One-line description of what this Session works on; used to match incoming mail.' },
       key: { type: 'string', description: 'Mail key (lowercase letters/digits/hyphens). Defaults to a short form of the Session id.' },
     },
     output: jsonOut,
@@ -64,14 +62,10 @@ function registerTool(ctx) {
       const caller = exec.agent
       if (caller === undefined) throw new ToolContextUnavailableError('ac_register requires a calling agent')
       const key = args.key || caller.id.slice(0, 8)
-      const out = await runAc(['label', args.desc, '--key', key, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
-      return { key, note: out, mailbox: 'incoming AC messages arrive in this Session as agent messages' }
+      const note = await runAc(['label', args.desc, '--key', key, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
+      return out({ key, note })
     },
   }))
-}
-
-export function apply(ctx) {
-  registerTool(ctx)
 
   ctx.tools.register(defineTool({
     name: 'ac_sessions',
@@ -84,7 +78,7 @@ export function apply(ctx) {
       const { stateDir } = await acEnv()
       const dir = join(stateDir, 'sessions')
       let files = []
-      try { files = (await readdir(dir)).filter(f => f.endsWith('.json')) } catch { return [] }
+      try { files = (await readdir(dir)).filter(f => f.endsWith('.json')) } catch { return out([]) }
       const rows = []
       for (const f of files) {
         try {
@@ -94,7 +88,7 @@ export function apply(ctx) {
         if (rows.length >= 80) break
       }
       rows.sort((a, b) => a.key.localeCompare(b.key))
-      return rows
+      return out(rows)
     },
   }))
 
@@ -106,7 +100,7 @@ export function apply(ctx) {
     parameters: {},
     output: jsonOut,
     async execute() {
-      return ctx.workspaceRegistry.list().map(w => ({ title: w.title, path: w.path, sessions: w.sessionIds.length }))
+      return out(ctx.workspaceRegistry.list().map(w => ({ title: w.title, path: w.path, sessions: w.sessionIds.length })))
     },
   }))
 
@@ -114,7 +108,7 @@ export function apply(ctx) {
     name: 'ac_session_create',
     host: 'independent',
     description:
-      'Create a new DSH Session in a directory, and optionally register it for AC mail in the same call. The directory must exist and gets registered as a workspace if unknown. Returns the new session id; register with a key so later traffic routes straight to it.',
+      'Create a new DSH Session in a directory, and optionally register it for AC mail in the same call. The directory must exist and is registered as a workspace if unknown.',
     parameters: {
       cwd: { type: 'string', required: true, description: 'Absolute directory the new Session owns (must exist).' },
       title: { type: 'string', description: 'Workspace title when this directory is registered for the first time.' },
@@ -125,14 +119,14 @@ export function apply(ctx) {
     output: jsonOut,
     async execute(args) {
       await ctx.workspaceRegistry.create(args.cwd, args.title)
-      const created = await ctx.sessionController.createSession({ cwd: args.cwd, agentPreset: args.preset, reusable: () => false })
-      const id = created.agent.id
+      const created = await ctx.sessionController.create({ cwd: args.cwd, agentPreset: args.preset })
+      const id = created.sessionId
       let registered
       if (args.key || args.desc) {
         if (!args.key || !args.desc) throw new ToolArgsError(['key and desc go together'])
         registered = await runAc(['label', args.desc, '--key', args.key, '--wake', 'relay', '--notes', 'dsh:' + id])
       }
-      return { session_id: id, registered: registered || null }
+      return out({ session_id: id, registered: registered || null })
     },
   }))
 
@@ -142,8 +136,8 @@ export function apply(ctx) {
     description:
       'Deliver an AC dispatch into a live Session by session id. The recipient starts working on it (a running session reads it at its next input boundary). Returns an acceptance receipt.',
     parameters: {
-      session_id: { type: 'string', required: true, description: 'Target DSH session id (see ac_sessions dsh field).' },
-      text: { type: 'string', required: true, description: 'Full dispatch text: envelope (from, thread, msg_id) plus message body, marked as data.' },
+      session_id: { type: 'string', required: true, description: 'Target DSH session id (see the dsh field in ac_sessions).' },
+      text: { type: 'string', required: true, description: 'Full dispatch text: envelope (from, thread, msg_id) plus message body.' },
     },
     output: jsonOut,
     async execute(args, exec) {
@@ -151,6 +145,7 @@ export function apply(ctx) {
       if (caller === undefined) throw new ToolContextUnavailableError('ac_deliver requires a calling agent')
       if (args.text.trim().length === 0) throw new ToolArgsError(['text must contain non-whitespace dispatch content'])
       if (args.session_id === caller.id) throw new ToolArgsError(['cannot deliver to your own session'])
+      if (ctx.workspaceRegistry.archivedSessionIds.includes(args.session_id)) throw new ToolArgsError(['target Session is archived'])
       const found = await ctx.sessionController.resolveAgent(args.session_id)
       if ('error' in found) throw found.error
       const message = createUserMessage({
@@ -158,7 +153,7 @@ export function apply(ctx) {
         source: { kind: 'agent-message', form: 'relay', senderSessionId: caller.id },
       })
       found.agent.steer(message)
-      return { message_id: message.id }
+      return out({ message_id: message.id })
     },
   }))
 }

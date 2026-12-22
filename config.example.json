@@ -1,4 +1,5 @@
 {
+  "repo": "/path/to/agent-communication",
   "owner_address": "owner@example.com",
   "inboxes": [
     "your-agent@agentmail.to"
