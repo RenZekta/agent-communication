@@ -59,16 +59,22 @@ class GitChannel:
                                    "thread_id": thread_id})
             _run(self.local, "add", "--", rel)
             _run(self.local, "commit", "-m", "ac: %s %s" % (mid, subject[:60]), "--", rel)
+        if not self._push_cas():
+            raise RuntimeError("push rejected after retries - remote history changed unexpectedly")
+        return mid
+
+    def _push_cas(self):
+        """Compare-and-swap push with rebase retry; True on success."""
         for _ in range(3):
             try:
                 _run(self.local, "push", "origin", "HEAD")
-                return mid
+                return True
             except RuntimeError:
                 try:
                     self._sync()
                 except RuntimeError:
                     pass
-        raise RuntimeError("push rejected after retries - remote history changed unexpectedly")
+        return False
 
     def new_messages(self, limit=50):
         self.ensure()

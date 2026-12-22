@@ -1,11 +1,37 @@
 {
   "owner_address": "owner@example.com",
-  "inboxes": ["your-agent@agentmail.to"],
+  "inboxes": [
+    "your-agent@agentmail.to"
+  ],
   "api_key_path": "~/.agentmail/api_key",
   "api_base": "https://api.agentmail.to/v0",
-  "tailnet": { "peers": { "friend-box": "friend@example.com" }, "secret": null },
-  "wake": { "mode": "paste", "command": ["sh", "-c", "dsh headless \"$(cat)\""], "cwd": "~" },
+  "tailnet": {
+    "peers": {
+      "friend-box": "friend@example.com"
+    },
+    "secret": null
+  },
+  "wake": {
+    "mode": "paste",
+    "command": [
+      "sh",
+      "-c",
+      "dsh headless \"$(cat)\""
+    ],
+    "cwd": "~"
+  },
   "git_channels": [
-    { "name": "peer1", "remote": "https://github.com/YOU/ac-peer1.git", "local": "~/.routing/ac/git/peer1" }
-  ]
+    {
+      "name": "peer1",
+      "remote": "https://github.com/YOU/ac-peer1.git",
+      "local": "~/.routing/ac/git/peer1"
+    }
+  ],
+  "log_repo": {
+    "remote": "https://github.com/example/ac-log.git",
+    "node": null,
+    "from": "mask",
+    "detail_keys": false,
+    "subject": true
+  }
 }

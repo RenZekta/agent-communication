@@ -1,5 +1,5 @@
-import argparse, os, sys
-from ac import config, endpoint, inbox, registry, router, threads
+import argparse, json, os, sys
+from ac import config, endpoint, inbox, logcarrier, registry, router, threads
 
 def _api(cfg):
     return inbox.AgentMail(cfg)
@@ -58,6 +58,27 @@ def cmd_send(a):
 
 def cmd_endpoint(a):
     endpoint.serve(bind=a.bind, port=a.port, config_path=a.config, quiet=a.quiet)
+
+def cmd_logpush(a):
+    print(json.dumps(logcarrier.publish(config.load(a.config))))
+
+def cmd_logboard(a):
+    from ac import router
+    cfg = config.load(a.config)
+    evs = logcarrier.remote_events(cfg)
+    evs.sort(key=lambda e: e.get("ts", "") or "0000", reverse=True)
+    nodes = {}
+    for e in evs:
+        nodes[e.get("node", "local")] = nodes.get(e.get("node", "local"), 0) + 1
+    print("== nodes (%d) ==" % len(nodes))
+    for n, c in sorted(nodes.items()):
+        print("  %-20s %d events" % (n, c))
+    print("== recent (all nodes, as reported) ==")
+    for e in evs[:a.n]:
+        print("  %s %-14s %-10s %-22s %s%s" % ((e.get("ts") or "")[:19], e.get("node", ""),
+              e.get("kind", ""), "%s %s" % (e.get("action", ""), e.get("detail", "")),
+              (" <- " + e.get("from", "")) if e.get("from") else "",
+              (" wake=" + e["wake"]) if e.get("wake") else ""))
 
 def cmd_board(a):
     from ac import router
@@ -129,6 +150,11 @@ def cmd_poll(a):
     if a.inbox:
         cfg["inboxes"] = [a.inbox]
     n = router.poll_once(cfg, _api(cfg), quiet=a.quiet)
+    if cfg.get("log_repo", {}).get("remote"):
+        try:  # board freshness: best-effort, never break the poll loop
+            logcarrier.publish(cfg, quiet=True)
+        except Exception:
+            pass
     print("processed %d new message(s)" % n)
 
 def main():
@@ -166,6 +192,11 @@ def main():
     s.add_argument("--port", type=int, default=9310)
     s.add_argument("--quiet", action="store_true")
     s.set_defaults(fn=cmd_endpoint)
+    s = sub.add_parser("logpush", help="publish redacted ledger events to the shared log repo")
+    s.set_defaults(fn=cmd_logpush)
+    s = sub.add_parser("logboard", help="merged board view of every node's reported events")
+    s.add_argument("-n", type=int, default=15)
+    s.set_defaults(fn=cmd_logboard)
     s = sub.add_parser("board", help="one-screen state view: sessions, threads, dispatches, quarantine")
     s.add_argument("-n", type=int, default=8, help="rows per section")
     s.set_defaults(fn=cmd_board)

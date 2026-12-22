@@ -1,4 +1,5 @@
 """Match priority + Tier-0 dispatch (paste lines + logs). No model, no harness."""
+import datetime
 import json
 import os
 from . import envelope, trust, util, wake
@@ -23,7 +24,8 @@ def handle_message(m, cfg, quiet=False):
     if is_processed(m["msg_id"]):
         return None
     action, detail = trust.classify(m, cfg)
-    rec = {"msg_id": m["msg_id"], "action": action, "detail": detail,
+    rec = {"msg_id": m["msg_id"], "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+           "action": action, "detail": detail,
            "thread_id": m.get("thread_id"), "from": m.get("from_addr"),
            "subject": m.get("subject", "")}
     if action == "dispatch":
