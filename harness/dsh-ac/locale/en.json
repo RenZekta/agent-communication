@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AC harness tools",
+    "description": "Agent tools for the agent-communication router: register this session for mail, create and address sessions, deliver dispatches.",
+    "detail": "docs/DETAIL.md"
+  }
+}

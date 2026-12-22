@@ -36,6 +36,22 @@ class Wake(unittest.TestCase):
         r2 = wake.maybe_wake("inboxed", text, cfg, {"from": "friend@y.com", "msg_id": "m2"})
         self.assertTrue(r2["path"].endswith("m2.md") and r2["path"] != r["path"])
 
+    def test_relay_hands_off_to_router_agent(self):
+        registry.label("relayed", "relay target", wake="relay")
+        cfg = {"owner_address": "hub@example.com", "inboxes": ["hub@example.com"],
+               "wake": {"mode": "paste"}, "router_fallback": "router"}
+        r = wake.maybe_wake("relayed", "dispatch body", cfg,
+                            {"from": "friend@y.com", "msg_id": "r1"})
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["delivered"], "relay")
+        text = open(r["path"]).read()
+        self.assertIn("ac_deliver", text)
+        self.assertIn("session key 'relayed'", text)
+        self.assertIn("dispatch body", text)
+        # no router_fallback -> explicit failure, never a silent drop
+        r2 = wake.maybe_wake("relayed", "x", {"inboxes": []}, {"msg_id": "r2"})
+        self.assertFalse(r2["ok"])
+
     def test_headless_wake_runs(self):
         rec = router.handle_message(msg("peer@y.com", "wake test", "turn me on", "WT-1"), H_CFG, quiet=True)
         self.assertEqual(rec["action"], "dispatch")

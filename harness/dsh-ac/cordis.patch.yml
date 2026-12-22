@@ -1,0 +1,5 @@
+# Host-only bundle: registers the AC harness tools when the Web profile provides
+# tools, sessionController, and workspaceRegistry (injected; absent elsewhere).
+- insert:
+    - id: ac-harness
+      name: '@local/ac-harness'

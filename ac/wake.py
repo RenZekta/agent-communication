@@ -9,6 +9,10 @@ Modes (per-session label beats config default):
             needs no credentials of its own. Harness-agnostic: any harness
             with a mailbox convention plugs in; a dsh dispatcher session can
             relay files onward via its native session messaging.
+- relay   : the dispatch goes to the fallback ROUTER agent session's mailbox
+            with an instruction to hand it to the target via that harness's
+            native session messaging (DSH: ac_deliver -> steer). Push delivery
+            performed by an agent, not by the daemon.
 - headless: spawn the configured one-shot command with the dispatch text on
             STDIN (never argv: no quoting/injection surface), exporting
             AC_TARGET + AC_MSG_ID - for harnesses that have no live session
@@ -50,6 +54,18 @@ def maybe_wake(key, text, cfg, rec):
         return None
     if is_self(rec.get("from"), cfg):
         return {"ok": False, "skipped": "self-sent (loop guard)"}
+    if mode == "relay":
+        fb = cfg.get("router_fallback")
+        if not fb:
+            return {"ok": False, "error": "relay needs config router_fallback"}
+        d = os.path.join(util.state_dir(), "inbox", fb)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "relay-" + rec.get("msg_id", "noid") + ".md")
+        header = ("AC relay: deliver this to session key '%s' with the dsh ac_deliver tool\n"
+                  "(its dsh session id is in ac_sessions; delete this file once delivered)\n\n") % key
+        with open(path, "w") as f:
+            f.write(header + text)
+        return {"ok": True, "delivered": "relay", "path": path}
     if mode == "inbox":
         d = os.path.join(util.state_dir(), "inbox", key)
         os.makedirs(d, exist_ok=True)
