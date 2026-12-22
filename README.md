@@ -32,8 +32,9 @@ Key/handle claims honored only from: bound thread, owner address (`[r:]`), or al
 ## Carriers
 
 - **email (AgentMail)** — primary; universal, strangers possible, thread ids native.
-- **git repo** — pairwise channel: repo per relationship, its collaborator list *is* the allowlist. One JSON file per message under `messages/<thread>/<msg_id>.json`; writers only add disjoint, content-hash-named files, so conflicts are structurally impossible (proven by `test_double_writer_no_conflict`); push is compare-and-swap with rebase retry. No push notifications → poll like mail. `from_addr` inside the file is a claim; `trust.py` decides, same as any channel.
+- **git repo (GitHub verified live)** — production round-trip done: push → fresh clone pull → trust routing → dedup (see `ac-carrier-test`). Pairwise channel: repo per relationship, its collaborator list *is* the allowlist. One JSON file per message under `messages/<thread>/<msg_id>.json`; writers only add disjoint, content-hash-named files, so conflicts are structurally impossible (proven by `test_double_writer_no_conflict`); push is compare-and-swap with rebase retry. No push notifications → poll like mail. `from_addr` inside the file is a claim; `trust.py` decides, same as any channel.
 - Same content-hash `msg_id` across carriers ⇒ a message delivered twice over two transports lands exactly once (reconciliation, not replication).
+- GitHub operational etiquette: batch sends into few pushes (one commit per batch is plenty); private repos are fine for this under fair use. For *unattended* machines use a **fine-grained PAT scoped to the single carrier repo with Contents:read/write** — never an account-wide token (the per-inbox scoped-key principle applied to carriers). If payload confidentiality from the code host matters, encrypt the JSON body (e.g. age) before committing; `git log` in the repo remains the space's human-readable board.
 
 ## Operations notes
 
