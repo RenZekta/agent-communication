@@ -54,7 +54,8 @@ def cmd_check(a):
     import json, urllib.error, urllib.request
     cfg = config.load(a.config)
     base_url = cfg.get("api_base", "").rstrip("/")
-    req = urllib.request.Request(base_url + "/v0/inboxes", headers={"User-Agent": "agent-communication-check"})
+    probe = base_url + ("/inboxes" if base_url.endswith("/v0") else "/v0/inboxes")
+    req = urllib.request.Request(probe, headers={"User-Agent": "agent-communication-check"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             print("api_base reachable (HTTP %d) — auth not tested" % r.status)

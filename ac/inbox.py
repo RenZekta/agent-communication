@@ -14,14 +14,16 @@ def _addr(v):
     return str(v)
 
 def _text(item):
-    t = item.get("text")
-    if isinstance(t, dict):
-        return t.get("body") or t.get("text") or ""
-    if isinstance(t, str):
-        return t
-    for k in ("body", "snippet", "summary"):
-        if isinstance(item.get(k), str):
-            return item[k]
+    # real API: full messages have `extracted_text`+`text` (plain strings),
+    # list entries only `preview`; be lenient about older/alternate shapes
+    for k in ("extracted_text", "text", "body", "preview", "snippet", "summary"):
+        v = item.get(k)
+        if isinstance(v, str) and v:
+            return v
+        if isinstance(v, dict):
+            b = v.get("body") or v.get("text")
+            if isinstance(b, str) and b:
+                return b
     return ""
 
 class AgentMail:
@@ -44,23 +46,41 @@ class AgentMail:
     @staticmethod
     def norm(item):
         tid = item.get("thread_id") or item.get("threadId") or item.get("id")
-        return {"thread_id": tid, "remote_id": item.get("id"),
+        return {"thread_id": tid, "remote_id": item.get("message_id") or item.get("id"),
                 "from_addr": _addr(item.get("from") or item.get("from_")),
                 "subject": item.get("subject") or "",
                 "body": _text(item)}
 
-    def unread(self, inbox, limit=50):
+    def unread(self, inbox, limit=50, full=True):
+        # list responses carry truncated `preview` only; upgrade to full text
         d = self._req("GET", "/inboxes/%s/messages?labels=unread&limit=%d" % (Q(inbox), limit))
-        return d.get("messages") or d.get("items") or []
+        msgs = d.get("messages") or d.get("items") or []
+        if full:
+            out = []
+            for m in msgs:
+                if m.get("message_id") and not m.get("text"):
+                    try:
+                        m = dict(m, **self.message(inbox, m["message_id"]))
+                    except Exception:
+                        pass  # keep preview on a transient fetch failure
+                out.append(m)
+            msgs = out
+        return msgs
+
+    def message(self, inbox, message_id):
+        return self._req("GET", "/inboxes/%s/messages/%s" % (Q(inbox), Q(message_id)))
 
     def thread(self, inbox, thread_id):
-        return self.norm(self._req("GET", "/inboxes/%s/threads/%s" % (Q(inbox), Q(thread_id))))
+        d = self._req("GET", "/inboxes/%s/threads/%s" % (Q(inbox), Q(thread_id)))
+        return [self.norm(m) for m in (d.get("messages") or [])]
 
     def send(self, inbox, frm, to, subject, text):
-        body = {"from": frm, "to": [to] if isinstance(to, str) else list(to),
-                "subject": subject, "text": {"body": text}}
-        return self._req("POST", "/inboxes/%s/messages" % Q(inbox), body)
+        # the API sends FROM the path inbox; frm exists only for CLI symmetry
+        body = {"to": [to] if isinstance(to, str) else list(to),
+                "subject": subject, "text": text}
+        return self._req("POST", "/inboxes/%s/messages/send" % Q(inbox), body)
 
-    def reply(self, inbox, thread_id, text):
-        return self._req("POST", "/inboxes/%s/threads/%s/messages/reply" % (Q(inbox), Q(thread_id)),
-                         {"text": {"body": text}})
+    def reply(self, inbox, remote_id, text):
+        # reply is per-message (remote_id from norm()), not per-thread
+        return self._req("POST", "/inboxes/%s/messages/%s/reply" % (Q(inbox), Q(remote_id)),
+                         {"text": text})
