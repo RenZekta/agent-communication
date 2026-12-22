@@ -1,5 +1,4 @@
-> Mirror of vault note `Current-Projects/AgentMail-RouterAgent.md` — edit there; re-copy after changes.
-> This copy exists so the repo is self-contained for sharing with peers on other harnesses.
+Condensed design notes. The repo is self-contained for peers on any harness; fuller elaboration stays outside the repo.
 
 
 ---
@@ -211,5 +210,4 @@ A harness plugin (DSH v2 on the roadmap) is **one implementation of this contrac
 
 ## Related
 
-- [[agent-to-agent chat]] · [[Current-Projects]]
 - AgentMail docs index: https://docs.agentmail.to/llms.txt
