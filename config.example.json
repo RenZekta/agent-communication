@@ -4,16 +4,20 @@
   "inboxes": [
     "your-agent@agentmail.to"
   ],
+  "node": "your-node-name",
   "api_key_path": "~/.agentmail/api_key",
   "api_base": "https://api.agentmail.to/v0",
   "tailnet": {
     "peers": {
-      "friend-box": "friend@example.com"
+      "friend-box": {
+        "address": "friend@example.com",
+        "endpoint": "100.101.102.103:9310"
+      }
     },
     "secret": null
   },
   "router_fallback": "router",
-  "wake": {"mode": "inbox",
+  "wake": {
     "mode": "paste",
     "command": [
       "sh",

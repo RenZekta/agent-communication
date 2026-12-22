@@ -17,7 +17,7 @@ import os
 import subprocess
 import urllib.request
 
-from . import config, envelope, registry, router, threads, util
+from . import config, envelope, peers, registry, router, threads, util
 
 DEV_ENV = "AC_ENDPOINT_DEV"  # local testing only: skips the tailnet gate
 
@@ -38,9 +38,22 @@ def handle_envelope(data, node, cfg, remote_id=""):
          "body": data.get("body", "") or "",
          "thread_id": data.get("thread")}
     if node:
-        verified = cfg.get("tailnet", {}).get("peers", {}).get(node)
-        if verified:
-            m["from_addr"] = verified  # claim does not survive transport proof
+        p = peers.peer(node, cfg)
+        if p:
+            # Transport proof: whois signed the NODE, so the node vouches
+            # for keys it asserts about itself. A valid key claim survives as
+            # key@node (the identity the receiver needs to DM back); anything
+            # else collapses to the node's configured address.
+            claim = m["from_addr"]
+            if registry.valid_key(claim):
+                m["from_addr"] = claim + "@" + node
+            else:
+                m["from_addr"] = p.get("address") or node
+            to = (data.get("to") or "").strip().lower()
+            if to:
+                # explicit session addressing, honored only from verified
+                # peers; unverified edges keep falling through to tag rules
+                m["to"] = to
     rec = router.handle_message(m, cfg, quiet=True)
     if rec is None:
         return {"ok": True, "duplicate": True, "msg_id": envelope.msg_id(
@@ -64,6 +77,15 @@ def serve(bind="127.0.0.1", port=9310, config_path=None, quiet=False):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.rstrip("/") == "/roster":
+                rows = sorted(
+                    [dict({"key": e.get("key"), "label": e.get("label", "")},
+                          **({"members": e["members"]} if e.get("members") else {}))
+                     for e in registry.all()], key=lambda r: r["key"])
+                return self._reply(200, {"node": cfg.get("node"), "sessions": rows})
+            return self._reply(404, {"ok": False, "error": "unknown path"})
 
         def do_POST(self):
             if self.path.rstrip("/") != "/ac":

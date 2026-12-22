@@ -31,6 +31,30 @@ def cmd_threads(a):
 def cmd_send(a):
     cfg = config.load(a.config)
     text = a.text if a.text is not None else sys.stdin.read()
+    from ac import addr, peers
+    _key, _node = addr.parse(a.to or "")
+    if a.to and not ("://" in a.to) and (_node or registry.get(_key)):
+        # session address (local key or key@node): DM, not email
+        tid = a.thread
+        src = a.fr or "cli"  # session mail, not the owner mailbox identity
+        if a.fr and peers.own_node(cfg) and "@" not in a.fr:
+            src = "%s@%s" % (a.fr, peers.own_node(cfg))
+        if _node and _node != peers.own_node(cfg):
+            if a.key and not tid:
+                import uuid as _u; tid = str(_u.uuid4()); threads.bind(tid, a.key)
+            ok, receipt = peers.send_to(a.to, src, a.subject or "", text, cfg, thread=tid)
+            print("sent %s :: %s" % (a.to, json.dumps(receipt)))
+            if not ok:
+                sys.exit(1)
+            return
+        rec = router.handle_message({"from_addr": src, "subject": a.subject or "",
+                                     "body": text, "thread_id": tid, "to": _key},
+                                    cfg, quiet=False)
+        if rec is None:
+            print("duplicate (already processed)")
+        elif rec["action"] != "dispatch":
+            sys.exit(1)
+        return
     if a.to and "://" in a.to:
         tid, data = endpoint.send(cfg, a.to, a.fr or cfg.get("owner_address", ""),
                                   a.subject or "", text, key=a.key)
@@ -68,6 +92,23 @@ def cmd_group(a):
     from ac import registry
     registry.label(a.key, a.desc, members=a.members)
     print("group %s = %s" % (a.key, ", ".join(a.members)))
+
+def cmd_peers(a):
+    from ac import peers
+    cfg = config.load(a.config)
+    nodes = (cfg.get("tailnet") or {}).get("peers") or {}
+    if not nodes:
+        print("no peers configured")
+        return
+    for node in sorted(nodes):
+        rows, err = peers.roster(node, cfg)
+        if err:
+            print("%s :: unreachable (%s)" % (node, err))
+        else:
+            print("%s :: %d session(s)" % (node, len(rows)))
+            for e in rows:
+                extra = " members=" + ",".join(e["members"]) if e.get("members") else ""
+                print("  %s@%s :: %s%s" % (e.get("key"), node, e.get("label", ""), extra))
 
 def cmd_reclassify(a):
     cfg = config.load(a.config)
@@ -204,7 +245,10 @@ def main():
     s.add_argument("key")
     s.add_argument("desc")
     s.add_argument("members", nargs="+")
-    s.set_defaults(fn=cmd_group)    s = sub.add_parser("reclassify", help="re-route a quarantined message after binding a thread")
+    s.set_defaults(fn=cmd_group)
+    s = sub.add_parser("peers", help="fetch every configured peer session roster")
+    s.set_defaults(fn=cmd_peers)
+    s = sub.add_parser("reclassify", help="re-route a quarantined message after binding a thread")
     s.add_argument("msg_id")
     s.add_argument("--thread", help="override thread when the message had none")
     s.set_defaults(fn=cmd_reclassify)
@@ -214,6 +258,7 @@ def main():
     s.add_argument("--to"); s.add_argument("--subject", default=""); s.add_argument("--text")
     s.add_argument("--reply", help="thread_id - uses messages/reply to preserve thread")
     s.add_argument("--inbox"); s.add_argument("--fr"); s.add_argument("--key", help="own session key -> [r:] tag + bind")
+    s.add_argument("--thread", help="existing thread id to carry on a session DM")
     s.add_argument("--tag", help="raw subject tag passthrough"); s.set_defaults(fn=cmd_send)
     s = sub.add_parser("send-git", help="send over a shared git repo carrier")
     s.add_argument("--remote", required=True); s.add_argument("--local", required=True)

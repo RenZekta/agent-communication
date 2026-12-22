@@ -9,6 +9,14 @@ def classify(msg, cfg):
     sender = (msg.get("from_addr") or "").strip().lower()
     owner = (cfg.get("owner_address") or "").strip().lower()
     tid = msg.get("thread_id")
+    # 0. explicit delivery: the transport-verified sender named one of our
+    #    sessions directly (only the tailnet endpoint sets msg["to"], and
+    #    only for verified peers) - deterministic DM, beats learned routing
+    to = (msg.get("to") or "").strip().lower()
+    if to:
+        if registry.get(to):
+            return ("dispatch", "dm:" + to)
+        return ("quarantine", "unknown-dm-recipient:" + to)
 
     # 1. bound thread - exact routing learned at send time, sender-agnostic
     k = threads.lookup(tid)

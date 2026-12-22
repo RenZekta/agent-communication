@@ -2,7 +2,7 @@
 import datetime
 import json
 import os
-from . import addr, envelope, registry, threads, trust, util, wake
+from . import addr, envelope, peers, registry, threads, trust, util, wake
 
 def _state(name):
     return os.path.join(util.state_dir(), name)
@@ -68,6 +68,19 @@ def handle_message(m, cfg, quiet=False, force=False):
         for k in targets:
             if is_delivered(m["msg_id"], k):
                 continue
+            node = addr.node_of(k)
+            if node and node != peers.own_node(cfg):
+                sent, receipt = peers.send_to(
+                    k, m.get("from_addr", ""), m.get("subject", ""),
+                    m.get("body", ""), cfg, thread=m.get("thread_id"))
+                util.jsonl_append(_state("dispatch_log.jsonl"),
+                                  dict(rec, key=k, peer={"ok": sent, "receipt": receipt}))
+                mark_delivered(m["msg_id"], k)
+                if not quiet:
+                    print("[peer] %s: %s" % (k, "ok" if sent else receipt))
+                continue
+            if node:
+                k = addr.local_part(k)  # addressed to our own node: deliver locally
             text = envelope.dispatch_text({"key": k, "reason": reason,
                 "msg_id": m["msg_id"], "thread_id": m.get("thread_id"),
                 "from_addr": m.get("from_addr", ""), "subject": m.get("subject", ""),
