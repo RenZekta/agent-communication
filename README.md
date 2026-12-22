@@ -19,6 +19,9 @@ python3 -m ac.cli send-git --remote https://github.com/you/ac-peer1.git --local 
 python3 -m ac.cli poll-git           # pull all configured git_channels through the same router
 ```
 
+
+Setting up a router agent: open a session in the repo folder and `ac_register {key: "router"}`
+
 ## Layout
 
 - `ac/` core: `envelope` (content-hash msg_id, tag parse/strip), `registry`, `threads` (thread->session bind), `trust` (claim validation), `router` (match priority), `inbox` (AgentMail API), `cli`
@@ -37,6 +40,13 @@ Key/handle claims honored only from: bound thread, owner address (`[r:]`), or al
 - **Per-recipient dedup**: fan-out marks `msg_id@key` per member (the bare `msg_id` line still gates whole-message reprocessing), so every member gets exactly one copy even if a poller re-delivers.
 - **DM**: `ac send --to key` (local, explicit delivery rule `dm:`) or `ac send --to key@node` (POSTs to the peer endpoint, which answers synchronously with the routing receipt). `--fr <key>` asserts the sending session; without it the DM arrives as `cli`. A local DM carries sender identity end-to-end: the receiver sees `from: senderkey@sendernode` and can reply in-thread.
 
+## MCP access plane (`ac mcpd`)
+
+- Any MCP-capable harness gets AC with one config line - no plugin, no code:
+  `{"command": "python3", "args": ["-m", "ac.mcpd", "--key", "worker", "--config", "~/.routing/ac/config.json"]}`.
+  `--key` declares which session the server speaks as: it picks the mailbox `ac_inbox` drains and the `key@node` identity DMs arrive under.
+- Tools: `ac_inbox` (drain + delete), `ac_send` (email / URL / key / key@node; `session: true` = never fall back to email; `--fr` defaults to the server's own `key@node`), `ac_roster`, `ac_label`, and the router-agent duties `ac_threads` / `ac_bind` / `ac_reclassify`. Stdlib JSON-RPC over stdio; send paths reuse `cli.cmd_send` verbatim with stdout captured, so CLI and MCP semantics cannot drift.
+- **MCP cannot wake a session - by construction, not effort.** MCP is client-policed request/response; server notifications land in harness code, and no mainstream harness turns one into an agent turn. Universal wake is already on the ladder: `headless` (daemon spawns a fresh one-shot session of any CLI harness), `inbox` + a heartbeat turn (agent calls `ac_inbox` on schedule), `paste` (human). Only *steering a live chat mid-conversation* needs the per-harness door (see Harness adapters). So: MCP onboards every session with zero code; the plugin stays a one-door premium.
 ## Carriers
 
 - **email (AgentMail)** - primary; universal, strangers possible, thread ids native.

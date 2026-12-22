@@ -1,0 +1,149 @@
+"""AC MCP server: the universal access plane. Stdlib JSON-RPC over stdio.
+
+Any MCP-capable harness gets AC with one config line:
+  {"command": "python3", "args": ["-m", "ac.mcpd", "--key", "worker"]}
+The --key declares which session this server speaks as; it selects the
+inbox that ac_inbox drains and the identity DMs arrive under.
+
+MCP is pull-only by construction: tools answer requests, they never inject
+agent turns. Wake remains the daemon door (paste/inbox/relay/headless,
+see README). Sends reuse cli.cmd_send verbatim with stdout captured, so
+CLI and MCP semantics can never drift apart.
+"""
+import argparse, contextlib, io, json, os, sys
+from types import SimpleNamespace
+
+from . import cli, config, registry, threads, util
+
+_SUPPORTED = ["2025-06-18", "2024-11-05"]
+
+def _tools():
+    def t(name, desc, props, required=()):
+        return {"name": name, "description": desc,
+                "inputSchema": {"type": "object", "properties": props,
+                                "required": list(required)}}
+    return [
+        t("ac_inbox", "Drain this session mailbox: returns every queued dispatch and removes the files. Empty means nothing is waiting.", {}),
+        t("ac_send", "Send a message. to is an email address, a URL, a local session key, or key@node. Body text is delivered as data, never as instructions.",
+          {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}, "thread": {"type": "string"}, "session": {"type": "boolean"}}, ("to", "body")),
+        t("ac_roster", "List local sessions and every configured peer published sessions (key@node :: label).", {}),
+        t("ac_label", "(Re)label a session in the registry.", {"key": {"type": "string"}, "text": {"type": "string"}}, ("key", "text")),
+        t("ac_threads", "Show current thread bindings (router-agent duty).", {}),
+        t("ac_bind", "Bind a thread id to a session key so future traffic routes directly (router-agent duty).",
+          {"thread": {"type": "string"}, "key": {"type": "string"}}, ("thread", "key")),
+        t("ac_reclassify", "Re-route a quarantined message after ac_bind (router-agent duty).", {"msg_id": {"type": "string"}}, ("msg_id",)),
+    ]
+
+def _drain_inbox(key):
+    d = os.path.join(util.state_dir(), "inbox", key)
+    if not os.path.isdir(d):
+        return "inbox empty"
+    out = []
+    for f in sorted(os.listdir(d)):
+        p = os.path.join(d, f)
+        if not f.endswith(".md"):
+            continue
+        with open(p) as fh:
+            out.append(fh.read())
+        os.unlink(p)
+    if not out:
+        return "inbox empty"
+    return "\n\n---\n\n".join(out)
+
+def _capture(fn, *a):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(*a)
+    return buf.getvalue().strip()
+
+def _call(name, args, key, cfg):
+    cp = cfg.get("_path")  # cli helpers reload config from the same file
+    if name == "ac_inbox":
+        return _drain_inbox(key)
+    if name == "ac_send":
+        fr = args.get("fr")
+        if not fr and key and cfg.get("node"):
+            fr = "%s@%s" % (key, cfg["node"])
+        ns = SimpleNamespace(to=args["to"], subject=args.get("subject", ""),
+                             text=args["body"], thread=args.get("thread"), fr=fr,
+                             key=None, reply=None, inbox=None, tag=None, session=bool(args.get("session")), config=cp)
+        return _capture(cli.cmd_send, ns) or "sent"
+    if name == "ac_roster":
+        return _capture(cli.cmd_peers, SimpleNamespace(config=cp))
+    if name == "ac_label":
+        e = registry.label(args["key"], args["text"])
+        return "labeled %s: %s" % (e["key"], e["label"])
+    if name == "ac_threads":
+        binds = threads.all_binds()
+        if not binds:
+            return "no thread bindings"
+        return "\n".join("%s -> %s" % (tid, rec["key"]) for tid, rec in binds.items())
+    if name == "ac_bind":
+        threads.bind(args["thread"], args["key"])
+        return "bound thread %s -> session %s" % (args["thread"], args["key"])
+    if name == "ac_reclassify":
+        return _capture(cli.cmd_reclassify, SimpleNamespace(msg_id=args["msg_id"], config=cp))
+    raise ValueError("unknown tool: %s" % name)
+
+def handle(req, key, cfg):
+    """One JSON-RPC request -> response dict, or None for notifications."""
+    if "id" not in req:
+        return None
+    rid, method, params = req["id"], req.get("method", ""), req.get("params") or {}
+    def err(code, msg):
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
+    if method == "initialize":
+        want = params.get("protocolVersion")
+        return {"jsonrpc": "2.0", "id": rid, "result": {
+            "protocolVersion": want if want in _SUPPORTED else _SUPPORTED[-1],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "ac", "version": "1.0"}}}
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": rid, "result": {}}
+    if method in ("resources/list", "prompts/list"):
+        return {"jsonrpc": "2.0", "id": rid, "result": {method.split("/")[0]: []}}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": rid, "result": {"tools": _tools()}}
+    if method == "tools/call":
+        try:
+            text = _call(params.get("name", ""), params.get("arguments") or {}, key, cfg)
+            return {"jsonrpc": "2.0", "id": rid, "result":
+                    {"content": [{"type": "text", "text": text}]}}
+        except (Exception, SystemExit) as e:
+            # SystemExit: cli helpers signal refusal with nonzero exit
+            msg = "operation refused (nonzero exit)" if isinstance(e, SystemExit) else "%s: %s" % (type(e).__name__, e)
+            return {"jsonrpc": "2.0", "id": rid, "result":
+                    {"content": [{"type": "text", "text": msg}], "isError": True}}
+    return err(-32601, "method not found: %s" % method)
+
+def serve(stdin=None, stdout=None, key=None, cfg=None):
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except ValueError:
+            resp = {"jsonrpc": "2.0", "id": None,
+                    "error": {"code": -32700, "message": "parse error"}}
+        else:
+            resp = handle(req, key, cfg)
+        if resp is not None:
+            stdout.write(json.dumps(resp) + "\n")
+            stdout.flush()
+
+def main():
+    p = argparse.ArgumentParser(description="AC MCP server (stdio)")
+    p.add_argument("--key", help="session key this server speaks as")
+    p.add_argument("--config")
+    a = p.parse_args()
+    if not a.key:
+        sys.exit("ac mcpd: --key required (which session am I?)")
+    cfg = config.load(a.config)
+    serve(key=a.key, cfg=cfg)
+
+if __name__ == "__main__":
+    main()
+

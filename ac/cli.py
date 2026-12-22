@@ -33,7 +33,7 @@ def cmd_send(a):
     text = a.text if a.text is not None else sys.stdin.read()
     from ac import addr, peers
     _key, _node = addr.parse(a.to or "")
-    if a.to and not ("://" in a.to) and (_node or registry.get(_key)):
+    if a.to and not ("://" in a.to) and (getattr(a, "session", False) or _node or registry.get(_key)):
         # session address (local key or key@node): DM, not email
         tid = a.thread
         src = a.fr or "cli"  # session mail, not the owner mailbox identity
@@ -259,6 +259,7 @@ def main():
     s.add_argument("--reply", help="thread_id - uses messages/reply to preserve thread")
     s.add_argument("--inbox"); s.add_argument("--fr"); s.add_argument("--key", help="own session key -> [r:] tag + bind")
     s.add_argument("--thread", help="existing thread id to carry on a session DM")
+    s.add_argument("--session", action="store_true", help="treat --to strictly as a session key (never falls back to email)")
     s.add_argument("--tag", help="raw subject tag passthrough"); s.set_defaults(fn=cmd_send)
     s = sub.add_parser("send-git", help="send over a shared git repo carrier")
     s.add_argument("--remote", required=True); s.add_argument("--local", required=True)
