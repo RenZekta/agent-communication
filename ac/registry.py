@@ -1,0 +1,78 @@
+"""Session registry: one JSON file per session, advisory labels, handles."""
+import datetime, json, os, re
+from . import util
+
+def _dir():
+    d = os.path.join(util.state_dir(), "sessions")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+def _p(key):
+    return os.path.join(_dir(), key + ".json")
+
+def valid_key(key):
+    return re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", key or "") is not None
+
+def label(key, text, watch=None, handle=None, notes=None, share_with=None):
+    if not valid_key(key):
+        raise ValueError("bad session key: %r" % key)
+    e = util.read_json(_p(key), {}) or {}
+    e.update({"key": key,
+              "updated": datetime.datetime.now().isoformat(timespec="seconds"),
+              "label": text})
+    if watch is not None: e["watching_for"] = watch
+    if handle is not None: e["handle"] = handle
+    if notes is not None: e["notes"] = notes
+    if share_with:
+        sw = list(e.get("share_with", []))
+        for s in share_with:
+            if s.lower() not in [x.lower() for x in sw]:
+                sw.append(s)
+        e["share_with"] = sw
+    util.write_json(_p(key), e)
+    return e
+
+def get(key):
+    return util.read_json(_p(key)) if key and valid_key(key) else None
+
+def all():
+    out = []
+    for f in sorted(os.listdir(_dir())):
+        if f.endswith(".json"):
+            e = util.read_json(os.path.join(_dir(), f))
+            if e and "key" in e:
+                out.append(e)
+    return out
+
+def by_handle(h):
+    h = (h or "").lower()
+    for e in all():
+        if (e.get("handle") or "").lower() == h:
+            return e
+    return None
+
+def find(since_days=None, match=None, key=None, cap=40):
+    import time
+    rows = []
+    now = time.time()
+    for e in all():
+        if key and e.get("key") != key:
+            continue
+        if since_days is not None and now - os.path.getmtime(_p(e["key"])) > since_days * 86400:
+            continue
+        if match and match.lower() not in json.dumps(e).lower():
+            continue
+        rows.append(e)
+    rows.sort(key=lambda e: e.get("updated", ""), reverse=True)
+    return rows[:cap]
+
+def prune(days=30):
+    import time
+    cut = time.time() - days * 86400
+    removed = []
+    for f in os.listdir(_dir()):
+        p = os.path.join(_dir(), f)
+        if f.endswith(".json") and os.path.getmtime(p) < cut:
+            removed.append(f[:-5])
+            os.remove(p)
+    return removed

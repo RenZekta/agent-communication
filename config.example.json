@@ -1,0 +1,6 @@
+{
+  "owner_address": "you@gmail.com",
+  "inboxes": ["your-agent@agentmail.to"],
+  "api_key_path": "~/.agentmail/api_key",
+  "api_base": "https://api.agentmail.to/v0"
+}

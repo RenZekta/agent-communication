@@ -1,0 +1,111 @@
+import argparse, os, sys
+from ac import config, inbox, registry, router, threads
+
+def _api(cfg):
+    return inbox.AgentMail(cfg)
+
+def cmd_label(a):
+    key = a.key or os.environ.get("AC_SESSION")
+    if not key:
+        sys.exit("need session key: --key K or AC_SESSION env (the session_id() seam)")
+    e = registry.label(key, a.text, watch=a.watch, handle=a.handle, notes=a.notes,
+                       share_with=a.share_with)
+    print("labeled %s @ %s" % (e["key"], e["updated"]))
+
+def cmd_find(a):
+    for e in registry.find(since_days=a.since, match=a.match, key=a.key):
+        w = " [watch: %s]" % e["watching_for"] if e.get("watching_for") else ""
+        h = " [handle: %s]" % e["handle"] if e.get("handle") else ""
+        print("%s · %s · %s%s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), h, w))
+
+def cmd_prune(a):
+    r = registry.prune(a.days)
+    t = threads.prune(a.days)
+    print("registry pruned:", ", ".join(r) or "none")
+    print("threads pruned:", ", ".join(t) or "none")
+
+def cmd_threads(a):
+    for tid, rec in threads.all_binds().items():
+        print(tid, "->", rec["key"], rec["bound_at"])
+
+def cmd_send(a):
+    cfg = config.load(a.config)
+    api = _api(cfg)
+    inbox_name = a.inbox or cfg["inboxes"][0]
+    text = a.text if a.text is not None else sys.stdin.read()
+    if a.reply:
+        r = api.reply(inbox_name, a.reply, text)
+        print("replied thread %s" % (a.reply,))
+        return
+    if not a.to:
+        sys.exit("--to required unless --reply")
+    subject = a.subject or ""
+    if a.key:
+        subject = "[r:%s] %s" % (a.key, subject)
+    if a.tag:
+        subject = "%s %s" % (a.tag, subject)
+    r = api.send(inbox_name, a.fr or inbox_name, a.to, subject, text)
+    tid = r.get("thread_id") or r.get("id")
+    if a.key and tid:
+        threads.bind(tid, a.key)
+    print("sent; thread=%s%s" % (tid, (" bound->" + a.key) if (a.key and tid) else ""))
+
+def cmd_check(a):
+    import json, urllib.error, urllib.request
+    cfg = config.load(a.config)
+    base_url = cfg.get("api_base", "").rstrip("/")
+    req = urllib.request.Request(base_url + "/v0/inboxes", headers={"User-Agent": "agent-communication-check"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            print("api_base reachable (HTTP %d) — auth not tested" % r.status)
+    except urllib.error.HTTPError as e:
+        body = e.read()[:120].decode(errors="replace")
+        if e.code == 403 and "CloudFront" in body:
+            print("BLOCKED at CDN edge (HTTP 403 from CloudFront, not the API).",
+                  "The API host refuses this machine's source IP (both regional edges may block).",
+                  "Fix: route via HTTPS_PROXY, or reach the API from another exit (e.g. a tailnet peer).", sep="\n")
+        elif e.code in (401, 403):
+            print("reachable; auth-level rejection (expected without a key): HTTP %d" % e.code)
+        else:
+            print("HTTP %d: %s" % (e.code, body))
+    except Exception as e:
+        print("unreachable:", type(e).__name__, e)
+
+def cmd_poll(a):
+    cfg = config.load(a.config)
+    if a.inbox:
+        cfg["inboxes"] = [a.inbox]
+    n = router.poll_once(cfg, _api(cfg), quiet=a.quiet)
+    print("processed %d new message(s)" % n)
+
+def main():
+    p = argparse.ArgumentParser(prog="ac", description="agent-communication core")
+    p.add_argument("--config", help="path to config.json")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("label", help="(re)label a session")
+    s.add_argument("text")
+    s.add_argument("--key"); s.add_argument("--watch"); s.add_argument("--handle")
+    s.add_argument("--notes"); s.add_argument("--share-with", action="append")
+    s.set_defaults(fn=cmd_label)
+    s = sub.add_parser("find", help="capped registry projections")
+    s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")
+    s.set_defaults(fn=cmd_find)
+    s = sub.add_parser("prune")
+    s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)
+    s = sub.add_parser("threads", help="show thread binds")
+    s.set_defaults(fn=cmd_threads)
+    s = sub.add_parser("send", help="outbound via send path (tags + thread bind)")
+    s.add_argument("--to"); s.add_argument("--subject", default=""); s.add_argument("--text")
+    s.add_argument("--reply", help="thread_id — uses messages/reply to preserve thread")
+    s.add_argument("--inbox"); s.add_argument("--fr"); s.add_argument("--key", help="own session key -> [r:] tag + bind")
+    s.add_argument("--tag", help="raw subject tag passthrough"); s.set_defaults(fn=cmd_send)
+    s = sub.add_parser("check", help="diagnose API reachability (no auth, no quota)")
+    s.set_defaults(fn=cmd_check)
+    s = sub.add_parser("poll", help="one routing pass (reads are free)")
+    s.add_argument("--once", action="store_true"); s.add_argument("--inbox"); s.add_argument("--quiet")
+    s.set_defaults(fn=cmd_poll)
+    a = p.parse_args()
+    a.fn(a)
+
+if __name__ == "__main__":
+    main()
