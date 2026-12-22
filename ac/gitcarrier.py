@@ -12,12 +12,24 @@ import subprocess
 
 from . import envelope, util
 
-GIT_ENV = {"GIT_AUTHOR_NAME": "ac", "GIT_AUTHOR_EMAIL": "ac@local",
+# Neutral fallback identity, used only when the host has no git identity
+# at all (a daemon must not die over missing config). Operators with a global
+# or local git identity get commits attributed to them.
+BOT_ENV = {"GIT_AUTHOR_NAME": "ac", "GIT_AUTHOR_EMAIL": "ac@local",
            "GIT_COMMITTER_NAME": "ac", "GIT_COMMITTER_EMAIL": "ac@local"}
 
+def _env_for(repo):
+    try:
+        out = subprocess.run(("git", "-C", repo, "config", "user.email"),
+                             capture_output=True, text=True)
+        if out.returncode == 0 and out.stdout.strip():
+            return None  # git resolves the operator's own identity
+    except OSError:
+        pass
+    return BOT_ENV
+
 def _run(repo, *args):
-    env = os.environ.copy()
-    env.update(GIT_ENV)
+    env = _env_for(repo)
     r = subprocess.run(("git", "-C", repo) + args, capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise RuntimeError("git %s: %s" % (" ".join(args), (r.stderr or r.stdout)[:300]))

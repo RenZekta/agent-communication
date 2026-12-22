@@ -43,7 +43,8 @@ class Wake(unittest.TestCase):
                             {"from": "friend@y.com", "msg_id": "r1"})
         self.assertTrue(r["ok"])
         self.assertEqual(r["delivered"], "relay")
-        text = open(r["path"]).read()
+        with open(r["path"]) as f:
+            text = f.read()
         self.assertIn("watcher", text)
         self.assertIn("key 'relayed'", text)
         self.assertIn("dispatch body", text)

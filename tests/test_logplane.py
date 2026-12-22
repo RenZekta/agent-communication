@@ -66,7 +66,7 @@ class LogPlane(unittest.TestCase):
             "msg_id": "e" * 12, "action": "quarantine", "detail": "unknown",
             "from": "p***@z.com", "node": "peer"})
         env = os.environ.copy()
-        env.update(gitcarrier.GIT_ENV)
+        env.update(gitcarrier.BOT_ENV)
         subprocess.run(["git", "-C", clone, "add", "--", rel], check=True, capture_output=True, env=env)
         subprocess.run(["git", "-C", clone, "commit", "-m", "ac log", "--", rel],
                        check=True, capture_output=True, env=env)
