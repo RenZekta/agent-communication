@@ -1,5 +1,5 @@
 import argparse, os, sys
-from ac import config, inbox, registry, router, threads
+from ac import config, endpoint, inbox, registry, router, threads
 
 def _api(cfg):
     return inbox.AgentMail(cfg)
@@ -30,9 +30,15 @@ def cmd_threads(a):
 
 def cmd_send(a):
     cfg = config.load(a.config)
+    text = a.text if a.text is not None else sys.stdin.read()
+    if a.to and "://" in a.to:
+        tid, data = endpoint.send(cfg, a.to, a.fr or cfg.get("owner_address", ""),
+                                  a.subject or "", text, key=a.key)
+        print("sent; thread=%s%s :: %s" % (tid,
+              (" bound->" + a.key) if (a.key and tid) else "", json.dumps(data)))
+        return
     api = _api(cfg)
     inbox_name = a.inbox or cfg["inboxes"][0]
-    text = a.text if a.text is not None else sys.stdin.read()
     if a.reply:
         r = api.reply(inbox_name, a.reply, text)
         print("replied thread %s" % (a.reply,))
@@ -49,6 +55,9 @@ def cmd_send(a):
     if a.key and tid:
         threads.bind(tid, a.key)
     print("sent; thread=%s%s" % (tid, (" bound->" + a.key) if (a.key and tid) else ""))
+
+def cmd_endpoint(a):
+    endpoint.serve(bind=a.bind, port=a.port, config_path=a.config, quiet=a.quiet)
 
 def cmd_board(a):
     from ac import router
@@ -152,6 +161,11 @@ def main():
     s = sub.add_parser("poll-git", help="pull configured git channels into the router")
     s.add_argument("--remote"); s.add_argument("--local"); s.add_argument("--quiet", action="store_true")
     s.set_defaults(fn=cmd_poll_git)
+    s = sub.add_parser("endpoint", help="tailnet carrier: HTTP inbox, trust via tailscale whois")
+    s.add_argument("--bind", default="100.114.243.49")
+    s.add_argument("--port", type=int, default=9310)
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_endpoint)
     s = sub.add_parser("board", help="one-screen state view: sessions, threads, dispatches, quarantine")
     s.add_argument("-n", type=int, default=8, help="rows per section")
     s.set_defaults(fn=cmd_board)

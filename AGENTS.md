@@ -80,9 +80,11 @@ Trace all of a seam before changing any one piece:
    thread binding, and quarantine all parse the same grammar.
 3. **Dispatch path.** `trust.classify` -> `router.handle_message` ->
    `wake.maybe_wake` must never grow a path that logs, dispatches, or wakes
-   before dedup marks the message processed; the loop guard for
-   self-sent mail lives in `wake.py` and assumes the router is the only
-   caller.
+   before dedup marks the message processed. Callers (the poll loop, the
+   tailnet endpoint) hand over normalized messages only; the loop guard for
+   self-sent mail lives in `wake.py`. `endpoint.handle_envelope` may
+   overwrite `from_addr` with the transport-verified address before
+   `trust.classify` sees the claim.
 
 ## Testing
 

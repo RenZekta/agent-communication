@@ -1,0 +1,110 @@
+"""Tailnet carrier: one HTTP endpoint, trust rides the wire.
+
+A POST /ac with {"from", "subject", "body", "thread"?} is one message. The
+tailnet authenticates far better than any mail header: the connection's
+source IP cannot be spoofed under WireGuard, and `tailscale whois` resolves
+it to a node name signed by the tailnet itself. config tailnet.peers maps
+node -> verified address; from_addr is then OVERWRITTEN with the verified
+address (transport-backed identity, the DKIM idea actually enforced). An
+unmapped peer is just another unverified edge: normal tag rules decide.
+Optional secret header is defense-in-depth, not the identity itself.
+
+Synchronous by nature: the POST answer carries the routing decision, and a
+wake run happens inline - first real-time loop between two online boxes.
+"""
+import json
+import os
+import subprocess
+import urllib.request
+
+from . import config, envelope, registry, router, threads, util
+
+DEV_ENV = "AC_ENDPOINT_DEV"  # local testing only: skips the tailnet gate
+
+def whois(ip):
+    """Node name for a tailnet IP, or None. Empty for non-tailnet IPs."""
+    try:
+        r = subprocess.run(["tailscale", "whois", "--json", ip],
+                           capture_output=True, text=True, timeout=5)
+        d = json.loads(r.stdout) if r.stdout.strip() else {}
+        n = d.get("Node") or d.get("Machine") or {}
+        return (n.get("Name") or "").split(".")[0] or None
+    except Exception:
+        return None
+
+def handle_envelope(data, node, cfg, remote_id=""):
+    m = {"from_addr": (data.get("from") or "").strip(),
+         "subject": data.get("subject", "") or "",
+         "body": data.get("body", "") or "",
+         "thread_id": data.get("thread")}
+    if node:
+        verified = cfg.get("tailnet", {}).get("peers", {}).get(node)
+        if verified:
+            m["from_addr"] = verified  # claim does not survive transport proof
+    rec = router.handle_message(m, cfg, quiet=True)
+    if rec is None:
+        return {"ok": True, "duplicate": True, "msg_id": envelope.msg_id(
+            m["subject"], m["body"], m["from_addr"])}
+    return {"ok": True, "action": rec["action"], "detail": rec["detail"],
+            "msg_id": rec["msg_id"], "wake": rec.get("wake")}
+
+def serve(bind="127.0.0.1", port=9310, config_path=None, quiet=False):
+    import http.server
+    cfg = config.load(config_path)
+    secret = os.environ.get("AC_TAILNET_SECRET") or cfg.get("tailnet", {}).get("secret")
+    dev = bool(os.environ.get(DEV_ENV))
+    if dev and not quiet:
+        print("[dev mode: tailnet gate is open, bind to loopback only]")
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def _reply(self, code, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            if self.path.rstrip("/") != "/ac":
+                return self._reply(404, {"ok": False, "error": "unknown path"})
+            node = None
+            if not dev:
+                node = whois(self.client_address[0])
+                if not node:
+                    return self._reply(403, {"ok": False, "error": "not a tailnet peer"})
+            if secret and self.headers.get("X-AC-Secret") != secret:
+                return self._reply(403, {"ok": False, "error": "bad secret"})
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(n) or b"{}")
+            except (ValueError, TypeError):
+                return self._reply(400, {"ok": False, "error": "bad json"})
+            res = handle_envelope(data, node, cfg, self.client_address[0])
+            if not quiet:
+                print("[tailnet] %s %s" % (node or "dev", json.dumps(res)))
+            self._reply(200, res)
+
+        def log_message(self, *args):
+            pass
+
+    srv = http.server.ThreadingHTTPServer((bind, port), H)
+    if not quiet:
+        print("ac endpoint listening on %s:%d/ac" % (bind, port))
+    srv.serve_forever()
+
+def send(cfg, url, from_addr, subject, body, key=None, timeout=15):
+    """Post one message; with a key, bind the thread locally like email --key."""
+    tid = data = None
+    if key:
+        import uuid
+        tid = str(uuid.uuid4())
+        subject = "[r:%s] %s" % (key, subject) if subject else "[r:%s]" % key
+    req = urllib.request.Request(url, data=json.dumps(
+        {"from": from_addr, "subject": subject, "body": body, "thread": tid}).encode(),
+        headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode())
+    if tid:
+        threads.bind(tid, key)
+    return tid, data
