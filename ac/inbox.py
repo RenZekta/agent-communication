@@ -1,5 +1,5 @@
 """Thin AgentMail API client (stdlib only). Lenient field extraction."""
-import json, urllib.error, urllib.parse, urllib.request
+import json, time, urllib.error, urllib.parse, urllib.request
 from . import util
 
 Q = urllib.parse.quote
@@ -36,12 +36,20 @@ class AgentMail:
         req = urllib.request.Request(self.base + path, data=data, method=method,
             headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json",
                     "User-Agent": "agent-communication/0.1 (+https://github.com/agent-communication)"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                raw = r.read().decode()
-                return json.loads(raw) if raw.strip() else {}
-        except urllib.error.HTTPError as e:
-            raise RuntimeError("HTTP %d %s: %s" % (e.code, path, e.read().decode()[:300])) from None
+        # the only exit here may be a flaky tunnel: retry transport errors,
+        # never HTTP responses (those are the API answering deliberately)
+        last = None
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    raw = r.read().decode()
+                    return json.loads(raw) if raw.strip() else {}
+            except urllib.error.HTTPError as e:
+                raise RuntimeError("HTTP %d %s: %s" % (e.code, path, e.read().decode()[:300])) from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as ex:
+                last = ex
+                time.sleep(2 * (attempt + 1))
+        raise RuntimeError("unreachable after retries %s: %s" % (path, last))
 
     @staticmethod
     def norm(item):
