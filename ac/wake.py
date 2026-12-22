@@ -1,10 +1,18 @@
-"""Tier-1 wake: hand a dispatch to the target harness as one agent turn.
+"""Wake = deliver a dispatch to the target's native message surface.
 
-Harness-independent seam: AC runs a configured one-shot command with the
-formatted dispatch text on STDIN (never argv: no quoting/injection surface),
-exporting AC_TARGET + AC_MSG_ID. The command may be anything that reads
-stdin and wakes its harness, e.g. `dsh headless "$(cat)"` or a wrapper for
-another tool. Mode defaults to paste (Tier 0); a session may override it.
+Modes (per-session label beats config default):
+- paste   : nothing to do; a human relays the dispatch line (Tier 0).
+- inbox   : append the formatted dispatch to a per-session mailbox directory
+            (<state>/inbox/<key>/<msg_id>.md). The recipient is a LIVE
+            session or agent loop that drains its mailbox with ordinary file
+            tools - the target's own harness supplies the model, so wake
+            needs no credentials of its own. Harness-agnostic: any harness
+            with a mailbox convention plugs in; a dsh dispatcher session can
+            relay files onward via its native session messaging.
+- headless: spawn the configured one-shot command with the dispatch text on
+            STDIN (never argv: no quoting/injection surface), exporting
+            AC_TARGET + AC_MSG_ID - for harnesses that have no live session
+            to deliver into (spawned workers carry their own model access).
 
 Loop guard: messages whose sender is one of our own inboxes are NEVER woken
 (a session replying via AC must not re-trigger itself); they still dispatch
@@ -42,6 +50,13 @@ def maybe_wake(key, text, cfg, rec):
         return None
     if _is_self(rec.get("from"), cfg):
         return {"ok": False, "skipped": "self-sent (loop guard)"}
+    if mode == "inbox":
+        d = os.path.join(util.state_dir(), "inbox", key)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, rec.get("msg_id", "noid") + ".md")
+        with open(path, "w") as f:
+            f.write(text)
+        return {"ok": True, "delivered": "inbox", "path": path}
     cmd = w.get("command")
     if not cmd:
         return {"ok": False, "error": "wake.command not configured"}

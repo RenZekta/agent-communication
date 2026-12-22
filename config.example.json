@@ -11,7 +11,7 @@
     },
     "secret": null
   },
-  "wake": {
+  "wake": {"mode": "inbox",
     "mode": "paste",
     "command": [
       "sh",

@@ -2,7 +2,7 @@
 
 Harness-agnostic message routing over AgentMail + tailnet - Tier-0/1 implementation of the AgentMail Router Agent design (condensed design in `docs/DESIGN.md`).
 
-The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are three functions only: `wake()`, `session_id()`, `search()`. Today's `wake()` is Tier 0: the router prints paste-ready dispatch lines.
+The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are three functions only: `wake()`, `session_id()`, `search()`. Today's `wake()` modes: `paste` (human/agent relays), `inbox` (dispatch lands in a live session's mailbox), `headless` (spawned one-shot worker).
 
 ## Quickstart
 
@@ -40,10 +40,12 @@ Key/handle claims honored only from: bound thread, owner address (`[r:]`), or al
 
 ## Wake (Tier 1)
 
+Wake means delivering the dispatch to the target's *native message surface*. Per-session mode beats the config default (`label --wake paste|inbox|headless`).
+
 - Default `paste`: every dispatch prints a ready-to-paste block and lands in `outbox_paste.jsonl` for a human/agent to relay - works with any harness.
-- `headless` mode runs `wake.command` with the dispatch text on **stdin** (never argv - no injection surface) plus `AC_TARGET`/`AC_MSG_ID` env. Any harness with a one-shot CLI fits: `dsh headless "$(cat)"` for DeepSeek Harness, a wrapper script for anything else. Per-session override wins over the config default (`label --wake`).
+- `inbox` mode (recommended where a live agent session exists): the router appends the dispatch to `<state>/inbox/<session key>/<msg_id>.md`. The target is an already-running session that drains its mailbox with ordinary file tools - **wake needs no model credentials of its own**, because the live session already has its harness's access. A dispatcher session can relay files onward with its harness's native session messaging (in DSH: `session_send_message`, enabled per profile).
+- `headless` mode runs `wake.command` with the dispatch text on **stdin** (never argv - no injection surface) plus `AC_TARGET`/`AC_MSG_ID` env - for harnesses with no live session to deliver into. A spawned one-shot worker carries its own model access: `wake.env_file` (default `~/.routing/ac/env`, `KEY=VALUE` lines) is merged into its environment.
 - **Loop guard**: messages whose sender is one of our own inboxes never wake - a session answering via AC cannot re-trigger itself into an infinity loop.
-- Secrets: `wake.env_file` (default `~/.routing/ac/env`, `KEY=VALUE` lines) is merged into the adapter environment. For `dsh headless` that's where `DEEPSEEK_API_KEY` goes - the headless profile resolves credentials from its own namespace, not the GUI's; the env var is the documented fallback for launched processes.
 
 ## Operations notes
 

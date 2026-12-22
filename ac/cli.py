@@ -165,7 +165,7 @@ def main():
     s.add_argument("text")
     s.add_argument("--key"); s.add_argument("--watch"); s.add_argument("--handle")
     s.add_argument("--notes"); s.add_argument("--share-with", action="append")
-    s.add_argument("--wake", choices=["paste", "headless"])
+    s.add_argument("--wake", choices=["paste", "inbox", "headless"])
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
     s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")

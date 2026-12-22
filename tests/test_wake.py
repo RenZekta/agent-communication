@@ -4,7 +4,7 @@ _tmp = tempfile.mkdtemp(prefix="ac-waketest-")
 os.environ["AC_STATE_DIR"] = os.path.join(_tmp, "state")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ac import registry, router, threads
+from ac import registry, router, threads, wake
 
 OUT = os.path.join(_tmp, "wake_out.txt")
 H_CFG = {"owner_address": "owner@x.com", "inboxes": ["me@agentmail.to"],
@@ -22,6 +22,19 @@ class Wake(unittest.TestCase):
     def tearDown(self):
         if os.path.exists(OUT):
             os.remove(OUT)
+
+    def test_inbox_mode_delivers_file_without_spawning(self):
+        registry.label("inboxed", "inbox target", wake="inbox")
+        cfg = {"owner_address": "hub@example.com", "inboxes": ["hub@example.com"],
+               "wake": {"mode": "paste"}}
+        text = "dispatch text AC_TARGET=inboxed"
+        r = wake.maybe_wake("inboxed", text, cfg, {"from": "friend@y.com", "msg_id": "m1"})
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["delivered"], "inbox")
+        with open(r["path"]) as f:
+            self.assertEqual(f.read(), text)
+        r2 = wake.maybe_wake("inboxed", text, cfg, {"from": "friend@y.com", "msg_id": "m2"})
+        self.assertTrue(r2["path"].endswith("m2.md") and r2["path"] != r["path"])
 
     def test_headless_wake_runs(self):
         rec = router.handle_message(msg("peer@y.com", "wake test", "turn me on", "WT-1"), H_CFG, quiet=True)
