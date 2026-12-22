@@ -1,4 +1,5 @@
 """Match priority + Tier-0 dispatch (paste lines + logs). No model, no harness."""
+import json
 import os
 from . import envelope, trust, util, wake
 
@@ -54,3 +55,11 @@ def poll_once(cfg, api, quiet=False):
             if handle_message(api.norm(raw), cfg, quiet=quiet):
                 n += 1
     return n
+def recent(name, n=10):
+    """Tail of a state jsonl file, oldest first."""
+    try:
+        with open(_state(name)) as f:
+            lines = [l for l in f if l.strip()]
+        return [json.loads(l) for l in lines[-n:]]
+    except (FileNotFoundError, ValueError):
+        return []

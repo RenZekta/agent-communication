@@ -50,6 +50,28 @@ def cmd_send(a):
         threads.bind(tid, a.key)
     print("sent; thread=%s%s" % (tid, (" bound->" + a.key) if (a.key and tid) else ""))
 
+def cmd_board(a):
+    from ac import router
+    cfg = config.load(a.config)
+    print("== sessions ==")
+    for e in registry.all():
+        wk = e.get("wake", "paste")
+        print("  %-12s %-28s wake=%s%s" % (e["key"], e.get("label", "")[:28], wk,
+              " [watch]" if e.get("watching_for") else ""))
+    print("== threads ==")
+    for tid, rec in threads.all_binds().items():
+        print("  %s -> %s" % (tid[:18], rec["key"]))
+    print("== recent dispatches ==")
+    for r in router.recent("dispatch_log.jsonl", a.n):
+        w = r.get("wake")
+        ws = "" if w is None else (" wake=ok" if w.get("ok") else " wake=FAILED")
+        print("  %s %s -> %s%s" % (r["msg_id"][:8], r["action"], r["detail"], ws))
+    q = router.recent("quarantine.jsonl", a.n)
+    if q:
+        print("== recent quarantine ==")
+        for r in q:
+            print("  %s %s (%s)" % (r["msg_id"][:8], r.get("from", "")[:30], r["detail"]))
+
 def cmd_check(a):
     import json, urllib.error, urllib.request
     cfg = config.load(a.config)
@@ -130,6 +152,9 @@ def main():
     s = sub.add_parser("poll-git", help="pull configured git channels into the router")
     s.add_argument("--remote"); s.add_argument("--local"); s.add_argument("--quiet", action="store_true")
     s.set_defaults(fn=cmd_poll_git)
+    s = sub.add_parser("board", help="one-screen state view: sessions, threads, dispatches, quarantine")
+    s.add_argument("-n", type=int, default=8, help="rows per section")
+    s.set_defaults(fn=cmd_board)
     s = sub.add_parser("check", help="diagnose API reachability (no auth, no quota)")
     s.set_defaults(fn=cmd_check)
     s = sub.add_parser("poll", help="one routing pass (reads are free)")
