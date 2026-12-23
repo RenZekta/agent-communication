@@ -146,6 +146,15 @@ export function apply(ctx) {
   }, 6000)
   timer.unref?.()
   globalThis.__acRelayTimer = timer
+
+  async function readRegistryEntry(ctx, key) {
+    try {
+      const { stateDir } = await acEnv()
+      const raw = await readFile(join(stateDir, "sessions", key + ".json"), "utf8")
+      return JSON.parse(raw)
+    } catch { return null }
+  }
+
   ctx.tools.register(defineTool({
     name: 'ac_register',
     host: 'independent',
@@ -232,8 +241,22 @@ export function apply(ctx) {
     },
     output: jsonOut,
     async execute(args) {
-      await ctx.workspaceRegistry.create(args.cwd, args.title)
-      const created = await ctx.sessionController.create({ cwd: args.cwd, agentPreset: args.preset })
+      const existing = ctx.workspaceRegistry.list().find(w => w.path === args.cwd)
+      const ws = existing ?? await ctx.workspaceRegistry.create(args.cwd, args.title)
+      // Idempotent provisioning: a key already bound to a live Session reattaches it to this
+      // Workspace instead of creating a duplicate.
+      if (args.key) {
+        const entry = await readRegistryEntry(ctx, args.key)
+        const bound = (entry && entry.notes || "").match(/dsh:(session-[0-9a-f-]+)/)
+        if (bound) {
+          const id = bound[1]
+          if (ctx.workspaceRegistry.archivedSessionIds.includes(id))
+            throw new ToolArgsError([`session bound to key "${args.key}" is archived; archive or rekey it first`])
+          await ws.attachSession(id)
+          return out({ session_id: id, attached: ws.id, registered: entry ? entry.label : null, reused: true })
+        }
+      }
+      const created = await ctx.sessionController.create({ workspaceId: ws.id, agentPreset: args.preset })
       const id = created.sessionId
       let registered
       if (args.key || args.desc) {
