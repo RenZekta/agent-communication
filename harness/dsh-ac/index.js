@@ -153,15 +153,31 @@ export function apply(ctx) {
       'Register the current Session with the AC router so it can receive mail. Returns the mail key; dispatched messages arrive in this Session as agent messages. Call once per Session.',
     parameters: {
       desc: { type: 'string', required: true, description: 'One-line description of what this Session works on; used to match incoming mail.' },
-      key: { type: 'string', description: 'Mail key (lowercase letters/digits/hyphens). Defaults to a short form of the Session id.' },
+      key: { type: 'string', description: 'Mail key. Honored ONLY if the operator pre-created this address (ac label --key <k>); omit it to receive a minted key derived from the Session id.' },
     },
     output: jsonOut,
     async execute(args, exec) {
       const caller = exec.agent
       if (caller === undefined) throw new ToolContextUnavailableError('ac_register requires a calling agent')
-      const key = args.key || caller.id.slice(0, 8)
-      const note = await runAc(['label', args.desc, '--key', key, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
-      return out({ key, note })
+      const { stateDir } = await acEnv()
+      const key = args.key
+      let entry = null
+      if (key) {
+        try { entry = JSON.parse(await readFile(join(stateDir, 'sessions', key + '.json'), 'utf8')) } catch { entry = null }
+        const bound = entry && entry.notes || ''
+        if (entry && bound.startsWith('dsh:') && bound.slice(4) !== caller.id)
+          throw new Error(`key "${key}" is already bound to another session - addresses are not hijackable`)
+      }
+      if (entry) {
+        // existing address: self-describe only (label text); operator fields stay untouched
+        const note = await runAc(['label', args.desc, '--key', key, '--notes', 'dsh:' + caller.id])
+        return out({ key, note, mode: 'annotated existing (operator-assigned) address' })
+      }
+      if (key)
+        throw new Error(`key "${key}" does not exist - addresses are assigned by the operator (ac label --key ${key}), never self-chosen; omit key to receive a minted one`)
+      const minted = caller.id.slice(0, 8)
+      const note = await runAc(['label', args.desc, '--key', minted, '--wake', 'relay', '--notes', 'dsh:' + caller.id + ' self-issued'])
+      return out({ key: minted, note, mode: 'minted (self-issued; ask the operator to assign a stable key for addressable sessions)' })
     },
   }))
 

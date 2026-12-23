@@ -49,7 +49,7 @@ class Core(unittest.TestCase):
 
     def test_trust_matrix(self):
         registry.label("dev", "d")
-        registry.label("tester", "t", handle="tester", share_with=["peer@x.com"])
+        registry.label("tester", "t", share_with=["peer@x.com"])
         threads.bind("T1", "dev")
         # bound thread wins over everything
         self.assertEqual(trust.classify(msg(thread_id="T1"), CFG)[0], "dispatch")
@@ -60,7 +60,7 @@ class Core(unittest.TestCase):
         # unknown key from owner still quarantines (no silent drop)
         self.assertEqual(trust.classify(msg(frm="owner@x.com", subject="[r:ghost] hi"), CFG)[0], "quarantine")
         # handle: allowlisted peer yes, stranger no
-        self.assertEqual(trust.classify(msg(frm="peer@x.com", subject="[h:tester] hi"), CFG)[1], "peer-handle:tester")
+        # [h:] claims are retired: a self-asserted name is data, not identity (CC flows from routing, not claims)
         self.assertEqual(trust.classify(msg(frm="bob@evil.com", subject="[h:tester] hi"), CFG)[0], "quarantine")
         # watching_for
         registry.label("fin", "finance", watch="invoice\\.pdf;statement")

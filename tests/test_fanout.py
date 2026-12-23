@@ -48,6 +48,19 @@ class Fanout(unittest.TestCase):
         rows = [json.loads(x) for x in open(os.path.join(os.environ["AC_STATE_DIR"], "dispatch_log.jsonl"))]
         self.assertEqual(len(rows), 2)
 
+    def test_share_with_cc_mirrors_delivery(self):
+        registry.label("w1", "primary", share_with=["w2"])
+        threads.bind("FN-CC", "w1")
+        router.handle_message(self._msg("cc test", "FN-CC"), CFG, quiet=True)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox")
+        for w in ("w1", "w2"):
+            files = os.listdir(os.path.join(inbox, w))
+            self.assertEqual(len(files), 1, "%s got %r" % (w, files))
+        # mirror is per-recipient deduped too: repoll must not double-CC
+        router.handle_message(self._msg("cc test", "FN-CC"), CFG, quiet=True, force=True)
+        rows = [json.loads(x) for x in open(os.path.join(os.environ["AC_STATE_DIR"], "dispatch_log.jsonl"))]
+        self.assertEqual(len(rows), 2)
+
     def test_group_cycles_terminate(self):
         registry.label("g1", "cyclic one", members=["g2"])
         registry.label("g2", "cyclic two", members=["g1", "w1"])

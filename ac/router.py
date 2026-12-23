@@ -42,13 +42,17 @@ def resolve_targets(key):
         if k in seen:
             return
         seen.add(k)
+        # a members list makes the key a group: it expands, it does not receive;
+        # a plain session receives and mirrors to its share_with CC list
         e = registry.get(addr.local_part(k)) if "@" not in k else None
-        ms = (e or {}).get("members")
-        if ms:
-            for m in ms:
+        if e is not None and e.get("members"):
+            for m in e["members"]:
                 walk(m)
         else:
             out.append(k)
+            if e is not None:
+                for s in e.get("share_with") or []:
+                    walk(s)
     walk(key)
     return out
 def handle_message(m, cfg, quiet=False, force=False):
@@ -111,7 +115,6 @@ def registry_digest():
     lines = []
     for e in sorted(registry.all(), key=lambda x: x.get("key", "")):
         bits = [e.get("label", "")]
-        if e.get("handle"): bits.append("handle=" + e["handle"])
         if e.get("watching_for"): bits.append("watches=" + e["watching_for"])
         lines.append("  %s :: %s" % (e.get("key"), " | ".join(x for x in bits if x)))
     return "\n".join(lines) or "  (empty)"

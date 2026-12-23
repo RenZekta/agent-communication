@@ -1,4 +1,9 @@
-"""Session registry: one JSON file per session, advisory labels, handles."""
+"""Session registry: one JSON file per session.
+
+A key is a session's address: infra-minted (random fallback) or operator-assigned,
+never self-chosen by agents. label is mutable self-description; members are
+group membership; share_with is automatic CC (mail to this session is mirrored
+to those addresses)."""
 import datetime, json, os, re
 from . import util
 
@@ -13,7 +18,7 @@ def _p(key):
 def valid_key(key):
     return re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", key or "") is not None
 
-def label(key, text, watch=None, handle=None, notes=None, share_with=None, wake=None, members=None):
+def label(key, text, watch=None, notes=None, share_with=None, wake=None, members=None):
     if not valid_key(key):
         raise ValueError("bad session key: %r" % key)
     e = util.read_json(_p(key), {}) or {}
@@ -22,7 +27,6 @@ def label(key, text, watch=None, handle=None, notes=None, share_with=None, wake=
               "label": text})
     if wake: e["wake"] = wake
     if watch is not None: e["watching_for"] = watch
-    if handle is not None: e["handle"] = handle
     if notes is not None: e["notes"] = notes
     if members is not None:
         # a group fans out: traffic routed to this key is delivered to every
@@ -49,12 +53,6 @@ def all():
                 out.append(e)
     return out
 
-def by_handle(h):
-    h = (h or "").lower()
-    for e in all():
-        if (e.get("handle") or "").lower() == h:
-            return e
-    return None
 
 def find(since_days=None, match=None, key=None, cap=40):
     import time

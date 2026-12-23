@@ -9,6 +9,7 @@ class MCP(unittest.TestCase):
         os.environ["AC_STATE_DIR"] = tempfile.mkdtemp(prefix="ac-mcp-state-")
         cfg = {"owner_address": "hub@example.com", "inboxes": ["hub@example.com"],
                "node": "mynode", "tailnet": {"peers": {}},
+               "router_fallback": "w1",
                "wake": {"mode": "inbox"}}
         os.environ["AC_CONFIG"] = os.path.join(os.environ["AC_STATE_DIR"], "config.json")
         with open(os.environ["AC_CONFIG"], "w") as f:
@@ -34,7 +35,7 @@ class MCP(unittest.TestCase):
 
     def test_tools_listed(self):
         names = {t["name"] for t in self.call("tools/list")["result"]["tools"]}
-        self.assertEqual(names, {"ac_inbox", "ac_send", "ac_roster", "ac_label",
+        self.assertEqual(names, {"ac_inbox", "ac_send", "ac_roster", "ac_describe",
                                  "ac_threads", "ac_bind", "ac_reclassify"})
 
     def test_send_dm_then_inbox_drain(self):
@@ -61,6 +62,39 @@ class MCP(unittest.TestCase):
         self.assertIn("T-1 -> w1", self.tool("ac_threads")[0])
         text, err = self.tool("ac_roster")
         self.assertEqual(text, "no peers configured")
+
+    def test_describe_own_only(self):
+        text, err = self.tool("ac_describe", {"text": "now working on sampler"})
+        self.assertFalse(err)
+        self.assertIn("w1: now working", text)
+        # describe is own-key only: there is no way to pass another key at all
+        import json as _json
+        body = _json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                            "params": {"name": "ac_describe",
+                                       "arguments": {"text": "x", "key": "victim"}}})
+        import io as _io
+        out = _io.StringIO()
+        mcpd.serve(stdin=_io.StringIO(body + "\n"), stdout=out, key="nosuch", cfg=self.cfg)
+        r = [json.loads(x) for x in out.getvalue().splitlines()][0]
+        self.assertTrue(r["result"].get("isError"))
+        self.assertIn("assigned by the operator", r["result"]["content"][0]["text"])
+
+    def test_router_duty_gated_to_router(self):
+        # this server speaks as w1; make cfg point the router role elsewhere
+        cfg = dict(self.cfg)
+        cfg["router_fallback"] = "someone-else"
+        r = mcpd.handle({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                        "params": {"name": "ac_bind",
+                                   "arguments": {"thread": "T-X", "key": "w1"}}},
+                        "w1", cfg)
+        self.assertTrue(r["result"].get("isError"))
+        self.assertIn("router duty", r["result"]["content"][0]["text"])
+        # no router configured at all -> duty denied too
+        cfg.pop("router_fallback")
+        r = mcpd.handle({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                        "params": {"name": "ac_reclassify",
+                                   "arguments": {"msg_id": "deadbeef"}}}, "w1", cfg)
+        self.assertTrue(r["result"].get("isError"))
 
     def test_notification_gets_no_response(self):
         self.assertIsNone(mcpd.handle({"jsonrpc": "2.0", "method":

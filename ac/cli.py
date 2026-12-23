@@ -8,14 +8,14 @@ def cmd_label(a):
     key = a.key or os.environ.get("AC_SESSION")
     if not key:
         sys.exit("need session key: --key K or AC_SESSION env (the session_id() seam)")
-    e = registry.label(key, a.text, watch=a.watch, handle=a.handle, notes=a.notes,
+    e = registry.label(key, a.text, watch=a.watch, notes=a.notes,
                        share_with=a.share_with, wake=a.wake)
     print("labeled %s @ %s" % (e["key"], e["updated"]))
 
 def cmd_find(a):
     for e in registry.find(since_days=a.since, match=a.match, key=a.key):
         w = " [watch: %s]" % e["watching_for"] if e.get("watching_for") else ""
-        h = " [handle: %s]" % e["handle"] if e.get("handle") else ""
+    
         print("%s | %s | %s%s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), h, w))
 
 def cmd_prune(a):
@@ -228,8 +228,8 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("label", help="(re)label a session")
     s.add_argument("text")
-    s.add_argument("--key"); s.add_argument("--watch"); s.add_argument("--handle")
-    s.add_argument("--notes"); s.add_argument("--share-with", action="append")
+    s.add_argument("--key"); s.add_argument("--watch")
+    s.add_argument("--notes"); s.add_argument("--share-with", action="append", help="CC: mail routed to this session is also delivered to these keys/addresses")
     s.add_argument("--wake", choices=["paste", "inbox", "relay", "headless"])
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
