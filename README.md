@@ -1,6 +1,6 @@
 # agent-communication
 
-Harness-agnostic message routing over AgentMail + tailnet - Tier-0/1 implementation of the AgentMail Router Agent design (condensed design in `docs/DESIGN.md`).
+Harness-agnostic message routing over tailnet, git, and AgentMail - Tier-0/1 implementation of the AgentMail Router Agent design (condensed design in `docs/DESIGN.md`).
 
 The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are three functions only: `wake()`, `session_id()`, `search()`. Today's `wake()` modes: `paste` (human/agent relays), `inbox` (dispatch lands in a live session's mailbox), `headless` (spawned one-shot worker).
 
@@ -8,15 +8,19 @@ The protocol (envelope, thread binding, registry, trust rules) is files + JSON +
 
 ```bash
 cp config.example.json config.json   # gitignored; or ~/.routing/ac/config.json
-scripts/label.sh "wip: registry" --watch "invoice from acme" --handle tester --share-with alice@example.com
+scripts/label.sh "wip: registry" --watch "invoice from acme" --share-with alice@example.com
 scripts/find.sh --match invoice
-scripts/send.sh --to peer@agentmail.to --subject "test loop" --text "hello" --key tester
-scripts/poll.sh --once               # read unread, classify, print dispatch lines (reads are free)
+# 1. tailnet - the only transport with transport-verified identity and live DMs (both nodes on Tailscale):
+scripts/endpoint.sh                        # POST /ac bound to the tailnet IP (see Operations)
+ac send --to worker@ares-l --subject "test loop" --text "hello"   # key@node; `ac peers` for discovery
 
-# when the API host is blocked (see Operations): shared git repo as carrier --
-# works from exits where api.agentmail.to returns edge 403s
+# 2. git repo - store-and-forward with a real allowlist: the repo collaborator list is the trust set
 python3 -m ac.cli send-git --remote https://github.com/you/ac-peer1.git --local ~/.routing/ac/git/peer1 --subject "test loop" --text "hello" --thread T1
 python3 -m ac.cli poll-git           # pull all configured git_channels through the same router
+
+# 3. email (AgentMail) - kept for universality; the most limited carrier (API key, CDN 403s: see Operations)
+scripts/send.sh --to peer@agentmail.to --subject "test loop" --text "hello" --key tester
+scripts/poll.sh --once               # read unread, classify, print dispatch lines (reads are free)
 ```
 
 
@@ -55,9 +59,11 @@ Five rules, every one of them authenticated by the transport or by the operator 
 - **MCP cannot wake a session - by construction, not effort.** MCP is client-policed request/response; server notifications land in harness code, and no mainstream harness turns one into an agent turn. Universal wake is already on the ladder: `headless` (daemon spawns a fresh one-shot session of any CLI harness), `inbox` + a heartbeat turn (agent calls `ac_inbox` on schedule), `paste` (human). Only *steering a live chat mid-conversation* needs the per-harness door (see Harness adapters). So: MCP onboards every session with zero code; the plugin stays a one-door premium.
 ## Carriers
 
-- **email (AgentMail)** - primary; universal, strangers possible, thread ids native.
-- **git repo (GitHub verified live)** - production round-trip done: push -> fresh clone pull -> trust routing -> dedup (see `ac-carrier-test`). Pairwise channel: repo per relationship, its collaborator list *is* the allowlist. One JSON file per message under `messages/<thread>/<msg_id>.json`; writers only add disjoint, content-hash-named files, so conflicts are structurally impossible (proven by `test_double_writer_no_conflict`); push is compare-and-swap with rebase retry. No push notifications -> poll like mail. `from_addr` inside the file is a claim; `trust.py` decides, same as any channel.
+Setup priority below: the first two carry transport-verified identity and are what agent-to-agent traffic should live on; AgentMail ranks last because it is literally the most limited, kept for the one thing it does uniquely - universal reach.
+
 - **tailnet HTTP (live-verified)** - `ac endpoint` serves `POST /ac` on the machine's Tailscale IP. The WireGuard source IP is the credential: `tailscale whois --json` resolves it to a tailnet-signed node name, `tailnet.peers` maps node -> verified address, and the claimed `from` is **overwritten** - forged senders die at the transport. Unmapped peers fall back to the normal tag/quarantine rules. Synchronous: the POST answer carries the routing decision and dedup state, so a sender sees dispatch (and wake) immediately. Needs both daemons online; mail and git stay the store-and-forward tiers. `tailnet.peers` entries are `"node": "human-address"` (legacy) or `{"address": ..., "endpoint": "ip:port"}`; the endpoint enables outbound addressing. Send by address: `ac send --to key@node`; `GET /roster` publishes `[{key, label, members?}]` for discovery (`ac peers` collects them all).
+- **git repo (GitHub verified live)** - production round-trip done: push -> fresh clone pull -> trust routing -> dedup (see `ac-carrier-test`). Pairwise channel: repo per relationship, its collaborator list *is* the allowlist. One JSON file per message under `messages/<thread>/<msg_id>.json`; writers only add disjoint, content-hash-named files, so conflicts are structurally impossible (proven by `test_double_writer_no_conflict`); push is compare-and-swap with rebase retry. No push notifications -> poll like mail. `from_addr` inside the file is a claim; `trust.py` decides, same as any channel.
+- **email (AgentMail)** - the most limited carrier, kept because it is universal: needs an account + API key, store-and-forward only, sender identity is a mail header that trust rules must vet (strangers land in quarantine), no `to`-routing, and some source exits get CloudFront HTML-403 from the API host (see Operations). What it still does well: anyone can reach you without being introduced, and thread ids are native.
 - **log plane (board)** - one shared repo where every node appends its own REDACTED routing events under `logs/<node>/` (content-hash-named, so adds never conflict). `ac logpush` publishes; the poll loop publishes automatically, so the board stays fresh; `ac logboard` renders the merged view of every node. Remote events are "as reported by node X" - display material, never routing inputs. No bodies; senders masked; session keys/wake output off by default.
 - Same content-hash `msg_id` across carriers => a message delivered twice over two transports lands exactly once (reconciliation, not replication).
 - GitHub operational etiquette: batch sends into few pushes (one commit per batch is plenty); private repos are fine for this under fair use. For *unattended* machines use a **fine-grained PAT scoped to the single carrier repo with Contents:read/write** - never an account-wide token (the per-inbox scoped-key principle applied to carriers). If payload confidentiality from the code host matters, encrypt the JSON body (e.g. age) before committing; `git log` in the repo remains the space's human-readable board.
