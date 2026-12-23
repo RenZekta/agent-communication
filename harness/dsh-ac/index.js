@@ -107,9 +107,13 @@ async function relayTick(ctx) {
         content: [{ type: 'text', text: raw.slice(sep + 2) }],
         source: { kind: 'ac-mail', producer: 'ac-harness' },
       })
-      if (typeof found.agent.followup === 'function') found.agent.followup(message)
-      else found.agent.steer(message)
-      await moveTo(path, join(dir, 'sent'), name)
+      // Step boundary: mail that arrives mid-turn lands between the target's
+      // steps (tool results land there too, so it is a safe point); one long
+      // tool call defers it only until that call's result returns. An idle
+      // target starts a turn with it immediately. (Duty pings, by contrast,
+      // stay followups: nudging a busy router to check its queue is noise.)
+      found.agent.steer(message)
+     await moveTo(path, join(dir, 'sent'), name)
       await writeFile(join(dir, 'sent', name + '.ok.json'), JSON.stringify({ message_id: message.id, at: new Date().toISOString() }))
     } catch { /* leave the handoff in place; next tick retries */ }
   }
