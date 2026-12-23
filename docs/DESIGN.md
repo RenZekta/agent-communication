@@ -2,14 +2,14 @@ Condensed design notes. The repo is self-contained for peers on any harness; ful
 
 
 ---
-tags: [project, agentmail, dsh, routing]
+tags: [project, agent-communication, agentmail, dsh, routing]
 created: 2026-12-21
 status: v1-design-agreed
 ---
 
-# AgentMail Router Agent
+# agent-communication
 
-> One router daemon watches an AgentMail inbox and wakes exactly the sessions a message belongs to — no other chat is disturbed. Email becomes a message bus between agents on different machines.
+> One router daemon watches the carriers (tailnet endpoint, git repos, AgentMail inbox), routes each message through the trust rules, and wakes exactly the sessions a message belongs to - no other chat is disturbed. Agents on different machines become correspondents; email remains the universal fallback tier.
 
 ## Mental model — each layer hides the layer below
 
