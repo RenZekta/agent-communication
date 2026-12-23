@@ -39,6 +39,28 @@ async function runAc(args) {
   return stdout.trim()
 }
 
+/**
+ * Display name for a provisioned Session. DSH titles a Session from its first
+ * human user/message (source.kind === 'user'); AC dispatches are relayed agent
+ * mail and are deliberately not human, so an AC Session never auto-titles and
+ * the sidebar shows it as Untitled forever. Provisioning names it explicitly.
+ */
+function provisionedTitle(args) {
+  if (args.session_title) return args.session_title
+  if (args.key) return args.key + ' (AC)'
+  return undefined
+}
+
+/** True when a Session has no committed title yet; unreadable state counts as occupied. */
+async function hasNoTitle(sessionId) {
+  try {
+    const p = join(process.env.DSH_STATE_DIR || join(homedir(), '.dsh'),
+      'storages', 'session_projcache', 'sessions', sessionId + '.json')
+    const rec = JSON.parse(await readFile(p, 'utf8')).record
+    return (rec?.rows?.title?.val ?? null) === null
+  } catch { return false }
+}
+
 const RESULT = {
   type: 'object',
   additionalProperties: false,
@@ -238,6 +260,7 @@ export function apply(ctx) {
       key: { type: 'string', description: 'AC mail key to register the new Session under (lowercase letters/digits/hyphens).' },
       desc: { type: 'string', description: 'Description saved with the registration; required together with key.' },
       preset: { type: 'string', description: 'Agent preset for the new Session; the configured default when omitted.' },
+      session_title: { type: 'string', description: 'Session display name for the sidebar; defaults to "<key> (AC)". DSH auto-titles only from human prompts, which AC sessions never receive.' },
     },
     output: jsonOut,
     async execute(args) {
@@ -253,7 +276,12 @@ export function apply(ctx) {
           if (ctx.workspaceRegistry.archivedSessionIds.includes(id))
             throw new ToolArgsError([`session bound to key "${args.key}" is archived; archive or rekey it first`])
           await ws.attachSession(id)
-          return out({ session_id: id, attached: ws.id, registered: entry ? entry.label : null, reused: true })
+          const name = provisionedTitle(args)
+          let titled = false
+          if (name && await hasNoTitle(id)) {
+            try { await ctx.sessionController.rename({ sessionId: id, title: name }); titled = true } catch { /* naming is cosmetic; provisioning succeeds without it */ }
+          }
+          return out({ session_id: id, attached: ws.id, registered: entry ? entry.label : null, reused: true, ...(titled ? { titled: true } : {}) })
         }
       }
       const created = await ctx.sessionController.create({ workspaceId: ws.id, agentPreset: args.preset })
@@ -263,7 +291,12 @@ export function apply(ctx) {
         if (!args.key || !args.desc) throw new ToolArgsError(['key and desc go together'])
         registered = await runAc(['label', args.desc, '--key', args.key, '--wake', 'relay', '--notes', 'dsh:' + id])
       }
-      return out({ session_id: id, registered: registered || null })
+      const name = provisionedTitle(args)
+      let titled = false
+      if (name) {
+        try { await ctx.sessionController.rename({ sessionId: id, title: name }); titled = true } catch { /* naming is cosmetic; provisioning succeeds without it */ }
+      }
+      return out({ session_id: id, registered: registered || null, ...(titled ? { titled: true } : {}) })
     },
   }))
 
@@ -294,4 +327,3 @@ export function apply(ctx) {
     },
   }))
 }
-
