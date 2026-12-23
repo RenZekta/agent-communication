@@ -2,7 +2,7 @@
 
 Harness-agnostic message routing over tailnet, git, and AgentMail - Tier-0/1 implementation of the agent-communication design (condensed design in `docs/DESIGN.md`).
 
-The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are three functions only: `wake()`, `session_id()`, `search()`. Today's `wake()` modes: `paste` (human/agent relays), `inbox` (dispatch lands in a live session's mailbox), `headless` (spawned one-shot worker).
+The protocol (envelope, thread binding, registry, trust rules) is files + JSON + stdlib Python - no harness coupling. Harness seams are narrow: delivering into a live session (`wake()`) and the harness session id behind it. `wake()` modes: `paste` (human/agent relays), `inbox` (a live session drains its mailbox), `relay` (a harness-side watcher steers the live session - the DSH adapter), `headless` (spawned one-shot worker). Fuzzy routing is the fallback router agent's judgment - there is no search seam.
 
 ## Quickstart
 
@@ -34,11 +34,11 @@ Setting up a router agent: open a session in the repo folder and `ac_register {k
 
 ## Trust rule (enforced in `ac/trust.py`)
 
-Five rules, every one of them authenticated by the transport or by the operator - nothing self-asserted routes mail: **bound thread** -> **owner `[r:]`** -> **verified-peer `to`** -> **watch regex** -> quarantine. Dispatch strips tags and frames mail as quoted data; agents never re-derive identity from body claims. From a **verified tailnet peer** the sender identity is transport-backed: a claimed session key survives as `key@node` (the node vouches for its own keys; whois vouches for the node), anything else collapses to the node's configured address. A verified peer may also address one of our sessions directly (`to` in the POST body) - honored only after node verification, unknown targets quarantine. *(`[h:]` handle claims were retired: a name asserted in mail is data, not identity - every job they had now has an authenticated owner.)*
+Five rules, every one of them authenticated by the transport or by the operator - nothing self-asserted routes mail: **explicit `to:` from a verified peer** -> **bound thread** -> **owner `[r:]`** -> **watch regex** -> quarantine. Dispatch strips tags and frames mail as quoted data; agents never re-derive identity from body claims. From a **verified tailnet peer** the sender identity is transport-backed: a claimed session key survives as `key@node` (the node vouches for its own keys; whois vouches for the node), anything else collapses to the node's configured address. A verified peer may also address one of our sessions directly (`to` in the POST body) - honored only after node verification, unknown targets quarantine.
 
 ## Identity: label, key, address
 
-- **Key = address.** Unique per session, like an email address: minted by infra (random, derived from the harness session id) or assigned by the operator (`ac label --key router`). Agents never choose their own addresses - a self-chosen "dev" would collide with every other self-chosen "dev" and poison the learned routes, which is the exact impersonation the trust rules refuse on the mail side; the registry now enforces the same principle it preaches.
+- **Key = address.** Unique per session, like an email address: minted by infra (random, derived from the harness session id) or assigned by the operator (`ac label --key router`). Agents never choose their own addresses - a self-chosen "dev" would collide with every other self-chosen "dev" and poison the learned routes, which is the exact impersonation the trust rules refuse on the mail side; the registry enforces the same rule the trust ladder applies to mail.
 - **Label = self-description**, mutable, agent-owned: an agent (MCP `ac_describe`, bundle `ac_register`) may only annotate *its own existing entry* - never create entries or touch another's, never alter wake/members (operator plumbing). Rosters show labels so peers can find the right address.
 - **Router duty follows the role**, not the caller: `ac_bind`/`ac_reclassify` only work when the calling session's key is the configured `router_fallback`.
 - **`share_with` = automatic CC**: mail routed to a session is also delivered to its `share_with` list (keys or key@node, cycle-safe, per-recipient deduped). Delivery-side mirroring, not a sender claim.

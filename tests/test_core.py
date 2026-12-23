@@ -59,8 +59,7 @@ class Core(unittest.TestCase):
         self.assertEqual(trust.classify(msg(subject="[r:dev] hi"), CFG)[0], "quarantine")
         # unknown key from owner still quarantines (no silent drop)
         self.assertEqual(trust.classify(msg(frm="owner@x.com", subject="[r:ghost] hi"), CFG)[0], "quarantine")
-        # handle: allowlisted peer yes, stranger no
-        # [h:] claims are retired: a self-asserted name is data, not identity (CC flows from routing, not claims)
+        # a self-asserted name in mail is data, not identity; CC flows from routing (share_with), not claims
         self.assertEqual(trust.classify(msg(frm="bob@evil.com", subject="[h:tester] hi"), CFG)[0], "quarantine")
         # watching_for
         registry.label("fin", "finance", watch="invoice\\.pdf;statement")

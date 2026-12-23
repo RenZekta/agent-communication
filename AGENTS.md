@@ -46,6 +46,12 @@ changelog.
   Placeholders only (`owner@x.com`, `sk-...`).
 - Do not write descriptions as if explaining them to the developer. No
   feature-by-feature changelogs of what a pass added.
+- Stale information does not stay in the repo for history's sake. When
+  behavior changes, every comment, doc line, roadmap entry, or metadata stamp
+  that assumed the old behavior is fixed or deleted in the same change -
+  commit history is the archive. No `status:`/`created:` stamps in docs, no
+  roadmap entries for shipped features, no "X was retired" footnotes;
+  state the current rule instead.
 - Comment rules apply to all writing, strings, CLI help, printed output.
 - Avoid obvious and self-explanatory descriptions (BAD: "Board mode shows the
   board", "paste wake mode means nothing wakes").
@@ -101,5 +107,3 @@ Operations notes, not added to the suite.
   outside the repo (`$AC_STATE_DIR`, key files, `~/.routing/ac/env`).
 - Before pushing, confirm nothing personal or secret slipped in: grep the
   diff for anything that looks like an address, token, or key.
-- `docs/DESIGN.md` mirrors the design note; edit the note first, then
-  re-mirror. Don't rewrite the mirror independently.
