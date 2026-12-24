@@ -78,6 +78,31 @@ Wake means delivering the dispatch to the target's *native message surface*. Per
 - **Fallback router agent**: set config `router_fallback` to a session key; mail matching no daemon rule is delivered to that session's mailbox too - with the full text (kept local), a registry digest, and resolution steps. The agent decides, then `ac bind --thread T --key K` + `ac reclassify <msg_id>` - the decision is taught back, so the next message on that thread arrives directly with no model in the loop.
 - **Loop guard**: messages whose sender is one of our own inboxes never wake - a session answering via AC cannot re-trigger itself into an infinity loop.
 
+## Harness adapters
+
+The protocol needs no harness code: `ac mcpd` onboards any stdio-MCP harness with one
+config line, and `wake` mode `headless` spawns the harness's one-shot CLI with the
+dispatch on stdin. What differs per harness is the live-steering door:
+
+- **DSH** - reference adapter: the bundle's relay watcher steers live sessions
+  (`sessionController.steer`); `ac_register` injects the session id.
+- **Claude Code** - `claude -p` reads the prompt from stdin; `--resume <id>` continues a
+  saved session (`--output-format json` exposes `session_id`). No door into interactive
+  sessions: per-message `claude -p --resume`, a long-lived `--input-format stream-json`
+  process, or the research-preview channels.
+- **Codex** - `codex exec -` reads the prompt from stdin; `codex exec resume <id>`
+  continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>`
+  (needs a running daemon) or app-server JSON-RPC `turn/steer` (subject to change).
+- **opencode** - `opencode run` takes the prompt as argv only; its server API is the
+  door: `harness/opencode-ac/watch.py` relays `<state>/relay/` handoffs to
+  `POST /api/session/<id>/synthetic` (Basic auth user `opencode`, steer by default).
+- **pi / Pithagoras** - `pi --print` for one-shots; live via pi RPC (`prompt` with
+  `streamingBehavior: steer` over the child's pipes) or the Pithagoras webhook channel
+  (`X-Portal-Secret` header, reply in the HTTP response).
+
+Relay notes carry `<harness>:<session_id>`; each harness's watcher claims only its own
+handoffs from the shared `<state>/relay/` dir.
+
 ## Operations notes
 
 - `scripts/endpoint.sh` runs the tailnet carrier. Bind to the tailscale IP (`tailscale ip -4`) so the socket exists only inside the tailnet; optional shared secret via first line of `~/.routing/ac/tailnet_secret` (sent as `X-AC-Secret`).

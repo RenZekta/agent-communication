@@ -12,9 +12,9 @@ Modes (per-session label beats config default):
 - relay   : the daemon cannot reach the harness directly, so it drops the
             dispatch in <state>/relay/ and the target's own harness watcher
             (a background service inside the harness adapter, no agent, no
-            model turn) steers it into the live session named by dsh:<id>
-            in the registry notes. Strictly faster and cheaper than waking
-            a router agent to perform the same push.
+            model turn) steers it into the live session named by
+            <harness>:<session_id> in the registry notes. Strictly faster
+            and cheaper than waking a router agent to perform the same push.
 - headless: spawn the configured one-shot command with the dispatch text on
             STDIN (never argv: no quoting/injection surface), exporting
             AC_TARGET + AC_MSG_ID - for harnesses that have no live session
@@ -57,14 +57,15 @@ def maybe_wake(key, text, cfg, rec):
     if is_self(rec.get("from"), cfg):
         return {"ok": False, "skipped": "self-sent (loop guard)"}
     if mode == "relay":
-        # the target's session id lives in its registry notes as dsh:<id>;
         # the daemon still cannot touch the harness, so it drops the handoff
         # in <state>/relay/ and the harness-side watcher (installed as part
         # of the harness adapter, running INSIDE the harness) performs the
         # native steer. No agent turn, no model credentials: a service.
-        notes = entry.get("notes", "")
-        if not notes.startswith("dsh:"):
-            return {"ok": False, "error": "relay target has no dsh:<session_id> in notes"}
+        # notes carry <harness>:<session_id>; each harness's own watcher
+        # claims the handoff, so the daemon never needs to know the harness
+        harness, sep, target = (entry.get("notes") or "").partition(":")
+        if not sep or not target.strip():
+            return {"ok": False, "error": "relay target has no <harness>:<session_id> in notes"}
         d = os.path.join(util.state_dir(), "relay")
         os.makedirs(d, exist_ok=True)
         path = os.path.join(d, rec.get("msg_id", "noid") + ".md")

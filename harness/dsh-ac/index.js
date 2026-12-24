@@ -98,7 +98,12 @@ async function relayTick(ctx) {
       let id
       try {
         const e = JSON.parse(await readFile(join(stateDir, 'sessions', m[1] + '.json'), 'utf8'))
-        if ((e.notes || '').startsWith('dsh:')) id = e.notes.slice(4)
+        const notes = e.notes || ''
+        // one relay dir, one watcher per harness: files tagged for another
+        // harness stay put for that harness's watcher to claim
+        const hsep = notes.indexOf(':')
+        if (hsep >= 0 && notes.slice(0, hsep) !== 'dsh') continue
+        if (notes.startsWith('dsh:')) id = notes.slice(4)
       } catch { /* missing entry: poison below */ }
       if (!id || ctx.workspaceRegistry.archivedSessionIds.includes(id)) { await moveTo(path, join(dir, 'failed'), name); continue }
       const found = await ctx.sessionController.resolveAgent(id)

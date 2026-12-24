@@ -49,7 +49,11 @@ class Wake(unittest.TestCase):
         self.assertIn("key 'relayed'", text)
         self.assertIn("dispatch body", text)
         self.assertIn("relay" + os.sep, r["path"])
-        # target without dsh:<id> -> explicit failure, never a silent drop
+        # any harness prefix is accepted; the matching watcher claims it
+        registry.label("relayed-oc", "relay target", wake="relay", notes="oc:ses_9")
+        r3 = wake.maybe_wake("relayed-oc", "x", cfg, {"msg_id": "r3"})
+        self.assertTrue(r3["ok"], r3)
+        # target without <harness>:<id> -> explicit failure, never a silent drop
         registry.label("nohost", "no session id", wake="relay")
         r2 = wake.maybe_wake("nohost", "x", cfg, {"msg_id": "r2"})
         self.assertFalse(r2["ok"])
