@@ -1,28 +1,41 @@
 """Relay watcher: drains <state>/relay/ handoffs for wake=relay sessions and
-delivers each through its harness's live door (one process, every door in
-DOORS). Files whose registry notes carry another harness's prefix are left
-alone for that harness's watcher.
+delivers each through its harness's door (one process, every door in DOORS).
+Files whose registry notes carry another harness's prefix are left alone for
+that harness's watcher.
 
-Doors:
-  oc    opencode server API, POST /api/session/<id>/prompt with
-        {"prompt": {"text": ...}} (Basic auth user `opencode` when the server
-        has a password; steer is the default delivery)
-  kimi  KAP server, POST /api/v1/sessions/<id>/steer (bearer token; the body
-        carries a `code` field: 0 is the real success, HTTP stays 200)
-
-Delivery is at-least-once: a crash between post and rename redelivers.
-A non-JSON answer means the route is missing (harness builds vary), not ok.
+Doors, by mechanism:
+  steer into a running session:
+    oc     opencode server API, POST /api/session/<id>/prompt with
+           {"prompt": {"text": ...}} (Basic auth user `opencode` when the
+           server has a password; steer is the default delivery)
+    kimi   KAP server, POST /api/v1/sessions/<id>/steer (bearer token; the
+           body carries a `code` field: 0 is the real success, HTTP 200)
+  turn-boundary injection (next turn of that session):
+    codex  codex queue --thread <id> --message <text>
+    claude claude -p --resume <id> <text>
+    strands strands -p --session-id <id> <text>
+    pi     pi -r <id> -p <text>
+    crush  crush run -s <id>, dispatch on stdin
+    qwen   qwen serve API, POST /session/<id>/prompt with
+           {"prompt": {"text": ...}} (loopback is trusted tokenless)
+    pithagoras Pithagoras webhook channel, POST with X-Portal-Secret; the
+           portal answers with the agent's reply in the same response
 
 Config via environment (KEY=VALUE lines of the wake env_file also work):
-  AC_OC_BASE / AC_OC_PASSWORD   opencode server, default http://127.0.0.1:4096
-  AC_KIMI_BASE / AC_KIMI_TOKEN  KAP server, default http://127.0.0.1:58627
-                                (token falls back to $KIMI_CODE_HOME/server.token)
-  AC_WATCH_POLL                 seconds between ticks, default 5
+  AC_OC_BASE / AC_OC_PASSWORD       opencode server, default :4096
+  AC_KIMI_BASE / AC_KIMI_TOKEN      KAP server, default :58627
+  AC_QWEN_BASE                      qwen serve, default :4170
+  AC_PITHAGORAS_BASE / _SECRET      Pithagoras portal, default :4180
+  AC_CODEX_CMD / AC_CLAUDE_CMD / AC_STRANDS_CMD / AC_PI_CMD / AC_CRUSH_CMD
+                                    harness CLI names, overridable for tests
+  AC_DOOR_TIMEOUT                   seconds a turn-boundary spawn may run
+  AC_WATCH_POLL                     seconds between ticks, default 5
 
-Failed lookups (unknown session, 4xx) move to relay/failed/; an unreachable
-server leaves the handoff in place for the next tick.
+Delivery is at-least-once: a crash between post and rename redelivers.
+A non-JSON answer from an HTTP door means the route is missing on that
+build, not ok.
 """
-import base64, json, os, re, sys, time
+import base64, json, os, re, subprocess, sys, time
 import urllib.error, urllib.request
 
 try:
@@ -43,15 +56,26 @@ def _env(name, default=None):
     return _load_env_file(util.expand(os.environ.get("AC_WATCH_ENV_FILE", "~/.routing/ac/env"))).get(name, default)
 
 
-def _post(url, body, auth_header):
+def _post(url, body, auth_header=None, extra_headers=None):
+    headers = {"Content-Type": "application/json"}
+    if auth_header:
+        headers["Authorization"] = auth_header
+    headers.update(extra_headers or {})
     req = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"), method="POST",
-        headers={"Content-Type": "application/json", "Authorization": auth_header})
+        url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.status, resp.read().decode("utf-8", "replace")
 
 
-def _deliver_oc(sid, msg_id, text):
+def _json_ok(body):
+    try:
+        json.loads(body)
+        return True
+    except ValueError:
+        return False
+
+
+def _steer_oc(sid, msg_id, text):
     secret = _env("AC_OC_PASSWORD")
     if not secret:
         return "failed", "AC_OC_PASSWORD not set"
@@ -61,15 +85,13 @@ def _deliver_oc(sid, msg_id, text):
                          {"prompt": {"text": text}}, auth)
     if status >= 400:
         return "failed", status
-    try:
-        json.loads(body)
-    except ValueError:
+    if not _json_ok(body):
         return "failed", "non-JSON answer: route missing on this build"
     return "sent", status
 
 
-def _deliver_kimi(sid, msg_id, text):
-    token = _env("AC_KIMI_TOKEN") or _env("KIMI_CODE_TOKEN")
+def _steer_kimi(sid, msg_id, text):
+    token = _env("AC_KIMI_TOKEN")
     if not token:
         home = os.environ.get("KIMI_CODE_HOME", "~/.kimi-code")
         try:
@@ -88,7 +110,66 @@ def _deliver_kimi(sid, msg_id, text):
     return ("sent", code) if code == 0 else ("failed", code)
 
 
-DOORS = {"oc": _deliver_oc, "kimi": _deliver_kimi}
+def _steer_qwen(sid, msg_id, text):
+    base = _env("AC_QWEN_BASE", "http://127.0.0.1:4170")
+    status, body = _post("%s/session/%s/prompt" % (base.rstrip("/"), sid),
+                         {"prompt": {"text": text}})
+    if status >= 400:
+        return "failed", status
+    if not _json_ok(body):
+        return "failed", "non-JSON answer: route missing on this build"
+    return "sent", status
+
+
+def _steer_pithagoras(key, sid, msg_id, text):
+    secret = _env("AC_PITHAGORAS_SECRET")
+    if not secret:
+        return "failed", "AC_PITHAGORAS_SECRET not set"
+    base = _env("AC_PITHAGORAS_BASE", "http://127.0.0.1:4180")
+    status, body = _post("%s/ac" % base.rstrip("/"),
+                         {"message": text,
+                          "from": {"id": "ac-relay", "name": "agent-communication"},
+                          "session": key},
+                         extra_headers={"X-Portal-Secret": secret})
+    if status >= 400:
+        return "failed", status
+    if not _json_ok(body):
+        return "failed", "non-JSON answer: route missing on this build"
+    return "sent", status
+
+
+def _cli_door(cmd_env, default_cmd, argv, stdin=False):
+    def deliver(sid, msg_id, text):
+        cmd = _env(cmd_env, default_cmd)
+        args = [cmd] + [a.replace("{id}", sid).replace("{text}", text) for a in argv]
+        timeout = float(_env("AC_DOOR_TIMEOUT", "900"))
+        try:
+            p = subprocess.run(args, input=text if stdin else None,
+                               capture_output=True, text=True, timeout=timeout)
+        except FileNotFoundError:
+            return "failed", "%s not on PATH" % cmd
+        except subprocess.TimeoutExpired:
+            return "sent", "timeout-after-run"
+        if p.returncode != 0:
+            return "failed", (p.stderr or "")[-200:]
+        return "sent", 0
+    return deliver
+
+
+DOORS = {
+    "oc": _steer_oc,
+    "kimi": _steer_kimi,
+    "qwen": _steer_qwen,
+    "pithagoras": _steer_pithagoras,
+    "codex": _cli_door("AC_CODEX_CMD", "codex",
+                       ["queue", "--thread", "{id}", "--message", "{text}"]),
+    "claude": _cli_door("AC_CLAUDE_CMD", "claude",
+                        ["-p", "--resume", "{id}", "{text}"]),
+    "strands": _cli_door("AC_STRANDS_CMD", "strands",
+                         ["-p", "--session-id", "{id}", "{text}"]),
+    "pi": _cli_door("AC_PI_CMD", "pi", ["-r", "{id}", "-p", "{text}"]),
+    "crush": _cli_door("AC_CRUSH_CMD", "crush", ["run", "-s", "{id}"], stdin=True),
+}
 
 
 def _move(path, dest_dir, name):
@@ -125,8 +206,11 @@ def tick():
         if not sep_ok or not session_id:
             _move(path, os.path.join(relay, "failed"), name)
             continue
+        door = DOORS[harness]
+        args = (key, session_id, name[:-3], body) if door is _steer_pithagoras \
+            else (session_id, name[:-3], body)
         try:
-            verdict, detail = DOORS[harness](session_id, name[:-3], body)
+            verdict, detail = door(*args)
         except urllib.error.HTTPError as ex:
             if ex.code >= 500:
                 continue  # server-side failure: retry next tick

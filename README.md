@@ -95,7 +95,8 @@ dispatch on stdin. What differs per harness is the live-steering door:
   continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>
   --message ...` persists the message and delivers it as a user message on the next
   turn; app-server `turn/steer` goes mid-turn but is experimental. All three verified
-  live against a local OpenAI-compatible server.
+  live against a local OpenAI-compatible server; the door command is overridable
+  (`AC_CODEX_CMD`) for local-model forks such as codez.
 - **opencode** - `opencode run` takes the prompt as argv only; its server API is the
   door: `POST /api/session/<id>/prompt` with `{"prompt": {"text": ...}}` (steer by
   default; Basic auth user `opencode` once the server has a password).
@@ -119,9 +120,13 @@ dispatch on stdin. What differs per harness is the live-steering door:
 - **Strands** - `strands -p` or piped stdin, `--session-id` to continue; no
   cross-process injection endpoint: ACP between turns, or own the loop via the SDK.
 
-Relay notes carry `<harness>:<session_id>`; `harness/relay-watch/watch.py` serves the
-`oc` and `kimi` doors and claims only its own handoffs from the shared `<state>/relay/`
-dir; the other doors are documented, not built.
+Relay notes carry `<harness>:<session_id>`; `harness/relay-watch/watch.py` claims only
+its own handoffs from the shared `<state>/relay/` dir and delivers through a door per
+harness: steer where the harness offers one (oc, kimi), its server API where that is
+the door (qwen, pithagoras), next-turn resume/queue elsewhere (codex, claude, strands,
+pi, crush). Goose (ACP per-handshake, semantics unverified) stays documented-only.
+
+New peer on another machine? `docs/GUIDE.md` walks a non-programmer through it.
 
 ## Operations notes
 

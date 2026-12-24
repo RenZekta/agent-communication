@@ -196,7 +196,6 @@ A harness plugin (DSH v2 on the roadmap) is **one implementation of this contrac
 - normalize `to:` grammar so verified peers may write `key@own-node` as well as `key`
 - lean `router` agent preset for provisioned sessions (no subagents, cheap model)
 - `ac bind --repo`: thread-to-repo/branch convention for the code plane
-- friend-side setup ritual doc (key exchange, endpoint, roster discovery)
 
 ## 13. Alternatives considered
 
