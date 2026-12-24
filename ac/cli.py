@@ -1,5 +1,5 @@
-import argparse, json, os, sys
-from ac import config, endpoint, inbox, logcarrier, registry, router, threads
+import argparse, json, os, shutil, sys
+from ac import config, endpoint, inbox, logcarrier, registry, router, threads, util
 
 def _api(cfg):
     return inbox.AgentMail(cfg)
@@ -23,6 +23,16 @@ def cmd_prune(a):
     t = threads.prune(a.days)
     print("registry pruned:", ", ".join(r) or "none")
     print("threads pruned:", ", ".join(t) or "none")
+
+def cmd_forget(a):
+    gone = registry.forget(a.key)
+    freed = threads.unbind(a.key)
+    mailbox = os.path.join(util.state_dir(), "inbox", a.key)
+    had_mailbox = os.path.isdir(mailbox)
+    if had_mailbox:
+        shutil.rmtree(mailbox)
+    print("forgot %s: entry=%s threads=%s mailbox=%s"
+          % (a.key, gone, freed or "none", had_mailbox))
 
 def cmd_threads(a):
     for tid, rec in threads.all_binds().items():
@@ -237,6 +247,8 @@ def main():
     s.set_defaults(fn=cmd_find)
     s = sub.add_parser("prune")
     s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)
+    s = sub.add_parser("forget", help="drop a session's address: entry, mailbox, thread binds")
+    s.add_argument("key"); s.set_defaults(fn=cmd_forget)
     s = sub.add_parser("bind", help="bind a thread to a session key (fallback router resolution step)")
     s.add_argument("--thread", required=True)
     s.add_argument("--key", required=True)

@@ -178,12 +178,33 @@ export function apply(ctx) {
   timer.unref?.()
   globalThis.__acRelayTimer = timer
 
+  // A removed Session's address dies with it; archive is restorable, so an
+  // archived id keeps its key. The harness owns deletion, the daemon owns the
+  // address: one CLI call closes the gap.
+  ctx.on('api-session/removed', (sessionId) => {
+    if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) return
+    forgetSession(sessionId).catch(() => { /* a re-label restores the address */ })
+  })
+
   async function readRegistryEntry(ctx, key) {
     try {
       const { stateDir } = await acEnv()
       const raw = await readFile(join(stateDir, "sessions", key + ".json"), "utf8")
       return JSON.parse(raw)
     } catch { return null }
+  }
+
+  async function forgetSession(sessionId) {
+    const { stateDir } = await acEnv()
+    const dir = join(stateDir, 'sessions')
+    let names
+    try { names = await readdir(dir) } catch { return }
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue
+      let e
+      try { e = JSON.parse(await readFile(join(dir, name), 'utf8')) } catch { continue }
+      if ((e.notes || '').split(' ')[0] === 'dsh:' + sessionId) await runAc(['forget', e.key])
+    }
   }
 
   ctx.tools.register(defineTool({

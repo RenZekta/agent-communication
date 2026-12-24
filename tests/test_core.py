@@ -1,11 +1,11 @@
-import os, shutil, sys, tempfile
+import os, shutil, sys, tempfile, types
 _tmp = tempfile.mkdtemp(prefix="ac-test-")
 os.environ["AC_STATE_DIR"] = os.path.join(_tmp, "state")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import unittest
 
-from ac import envelope, registry, router, threads, trust
+from ac import cli, envelope, registry, router, threads, trust
 
 CFG = {"owner_address": "owner@x.com", "inboxes": ["me@agentmail.to"]}
 
@@ -46,6 +46,18 @@ class Core(unittest.TestCase):
         threads.bind("T1", "dev")
         self.assertEqual(threads.lookup("T1"), "dev")
         self.assertIsNone(threads.lookup("T2"))
+
+    def test_forget_clears_address_threads_and_mailbox(self):
+        registry.label("forgone", "gone soon", wake="inbox")
+        threads.bind("TF-1", "forgone")
+        mailbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "forgone")
+        os.makedirs(mailbox)
+        with open(os.path.join(mailbox, "m1.md"), "w") as f:
+            f.write("x")
+        cli.cmd_forget(types.SimpleNamespace(key="forgone"))
+        self.assertIsNone(registry.get("forgone"))
+        self.assertIsNone(threads.lookup("TF-1"))
+        self.assertFalse(os.path.exists(mailbox))
 
     def test_trust_matrix(self):
         registry.label("dev", "d")

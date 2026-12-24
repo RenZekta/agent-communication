@@ -79,3 +79,11 @@ def prune(days=30):
             removed.append(f[:-5])
             os.remove(p)
     return removed
+
+def forget(key):
+    """Drop a session's address outright (session deleted, not pruned for age)."""
+    p = _p(key)
+    if not os.path.exists(p):
+        return False
+    os.remove(p)
+    return True

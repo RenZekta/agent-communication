@@ -59,3 +59,13 @@ def prune(days=60):
             del t[tid]
     util.write_json(_path(), t)
     return removed
+
+def unbind(key):
+    """Drop every thread bound to a key whose session is gone."""
+    t = all_binds()
+    removed = [tid for tid, rec in t.items() if rec.get("key") == key]
+    for tid in removed:
+        del t[tid]
+    if removed:
+        util.write_json(_path(), t)
+    return removed
