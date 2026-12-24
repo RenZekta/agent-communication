@@ -94,7 +94,8 @@ dispatch on stdin. What differs per harness is the live-steering door:
   continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>`
   (needs a running daemon) or app-server JSON-RPC `turn/steer` (subject to change).
 - **opencode** - `opencode run` takes the prompt as argv only; its server API is the
-  door: `POST /api/session/<id>/synthetic` (Basic auth user `opencode`, steer by default).
+  door: `POST /api/session/<id>/prompt` with `{"prompt": {"text": ...}}` (steer by
+  default; Basic auth user `opencode` once the server has a password).
 - **pi** - `pi --print` for one-shots; live door is RPC mode (JSONL over the child's
   stdin/stdout: `prompt` with `streamingBehavior: steer`) or an extension watcher calling
   `pi.sendUserMessage` with `deliverAs: "steer"`.

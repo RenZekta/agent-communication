@@ -4,10 +4,14 @@ DOORS). Files whose registry notes carry another harness's prefix are left
 alone for that harness's watcher.
 
 Doors:
-  oc    opencode server API, POST /api/session/<id>/synthetic
-        (Basic auth user `opencode`; steer is the API default)
+  oc    opencode server API, POST /api/session/<id>/prompt with
+        {"prompt": {"text": ...}} (Basic auth user `opencode` when the server
+        has a password; steer is the default delivery)
   kimi  KAP server, POST /api/v1/sessions/<id>/steer (bearer token; the body
         carries a `code` field: 0 is the real success, HTTP stays 200)
+
+Delivery is at-least-once: a crash between post and rename redelivers.
+A non-JSON answer means the route is missing (harness builds vary), not ok.
 
 Config via environment (KEY=VALUE lines of the wake env_file also work):
   AC_OC_BASE / AC_OC_PASSWORD   opencode server, default http://127.0.0.1:4096
@@ -53,9 +57,15 @@ def _deliver_oc(sid, msg_id, text):
         return "failed", "AC_OC_PASSWORD not set"
     base = _env("AC_OC_BASE", "http://127.0.0.1:4096")
     auth = "Basic " + base64.b64encode(("opencode:" + secret).encode()).decode()
-    status, _ = _post("%s/api/session/%s/synthetic" % (base.rstrip("/"), sid),
-                      {"text": text, "id": msg_id}, auth)
-    return ("sent", status) if status < 400 else ("failed", status)
+    status, body = _post("%s/api/session/%s/prompt" % (base.rstrip("/"), sid),
+                         {"prompt": {"text": text}}, auth)
+    if status >= 400:
+        return "failed", status
+    try:
+        json.loads(body)
+    except ValueError:
+        return "failed", "non-JSON answer: route missing on this build"
+    return "sent", status
 
 
 def _deliver_kimi(sid, msg_id, text):

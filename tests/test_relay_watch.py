@@ -16,15 +16,21 @@ CFG = {"owner_address": "owner@x.com", "inboxes": ["me@agentmail.to"]}
 class _Handler(http.server.BaseHTTPRequestHandler):
     status = 200
     reply = {"data": {}}
+    html = False
     seen = []
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(length) or b"{}")
         type(self).seen.append((self.path, self.headers.get("Authorization"), body))
-        payload = json.dumps(type(self).reply).encode()
+        if type(self).html:  # a harness build without the route: SPA fallback
+            payload = b"<html>opencode web</html>"
+            ctype = "text/html"
+        else:
+            payload = json.dumps(type(self).reply).encode()
+            ctype = "application/json"
         self.send_response(type(self).status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -45,6 +51,7 @@ class RelayWatch(unittest.TestCase):
         _Handler.seen = []
         _Handler.status = 200
         _Handler.reply = {"data": {}}
+        _Handler.html = False
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         base = "http://127.0.0.1:%d" % self.srv.server_address[1]
         os.environ["AC_OC_BASE"] = base
@@ -66,16 +73,23 @@ class RelayWatch(unittest.TestCase):
         return wake.maybe_wake(key, "dispatch body", CFG,
                                {"from": "friend@y.com", "msg_id": msg_id})
 
-    def test_oc_door_posts_synthetic(self):
+    def test_oc_door_posts_prompt(self):
         r = self._relay("ocw", "oc:ses_1")
         self.assertTrue(r["ok"], r)
         self.assertEqual(watch.tick(), 1)
         path, auth, body = _Handler.seen[0]
-        self.assertEqual(path, "/api/session/ses_1/synthetic")
+        self.assertEqual(path, "/api/session/ses_1/prompt")
         self.assertEqual(auth, "Basic " + base64.b64encode(b"opencode:pw").decode())
-        self.assertEqual(body, {"text": "dispatch body", "id": "m-w"})
+        self.assertEqual(body, {"prompt": {"text": "dispatch body"}})
         self.assertTrue(os.path.exists(
             os.path.join(self._state, "relay", "sent", "m-w.md")))
+
+    def test_oc_html_fallback_is_not_delivery(self):
+        _Handler.html = True
+        self._relay("ocwhtml", "oc:ses_1")
+        self.assertEqual(watch.tick(), 0)
+        self.assertTrue(os.path.exists(
+            os.path.join(self._state, "relay", "failed", "m-w.md")))
 
     def test_kimi_door_posts_steer(self):
         r = self._relay("kw", "kimi:ses_k")
