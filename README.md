@@ -96,9 +96,25 @@ dispatch on stdin. What differs per harness is the live-steering door:
 - **opencode** - `opencode run` takes the prompt as argv only; its server API is the
   door: `harness/opencode-ac/watch.py` relays `<state>/relay/` handoffs to
   `POST /api/session/<id>/synthetic` (Basic auth user `opencode`, steer by default).
-- **pi / Pithagoras** - `pi --print` for one-shots; live via pi RPC (`prompt` with
-  `streamingBehavior: steer` over the child's pipes) or the Pithagoras webhook channel
-  (`X-Portal-Secret` header, reply in the HTTP response).
+- **pi** - `pi --print` for one-shots; live door is RPC mode (JSONL over the child's
+  stdin/stdout: `prompt` with `streamingBehavior: steer`) or an extension watcher calling
+  `pi.sendUserMessage` with `deliverAs: "steer"`.
+- **Pithagoras** (web front end for pi) - webhook channel: `POST` with an
+  `X-Portal-Secret` header, reply in the HTTP response; or portal API
+  `POST /api/sessions/<id>/prompt` with `steer: true` (login cookie).
+- **Kimi Code** - `kimi -p` with `--stdin`/`--file` (session id on stderr, or
+  `session.resume_hint` in stream-json); live door: KAP server (`kimi web`)
+  `POST /api/v1/sessions/<id>/steer`, mid-turn.
+- **Qwen Code** - `qwen -p` reads argv and/or stdin (session id in stream-json);
+  live door: `qwen serve` daemon `POST /session/<id>/prompt` (loopback trusted by
+  default), or the Cross-Session Protocol socket inbox at turn boundaries.
+- **Crush** - `crush run` takes argv or piped stdin (ids via
+  `crush session list --json`); live door: `crush server` Unix-socket HTTP API
+  (`POST /v1/workspaces/<ws>/agent`) or MCP channels.
+- **Goose** - `goose run -i -` reads stdin; live door: ACP over `goose serve`
+  (`session/prompt` by id, `X-Secret-Key` auth).
+- **Strands** - `strands -p` or piped stdin, `--session-id` to continue; no
+  cross-process injection endpoint: ACP between turns, or own the loop via the SDK.
 
 Relay notes carry `<harness>:<session_id>`; each harness's watcher claims only its own
 handoffs from the shared `<state>/relay/` dir.
