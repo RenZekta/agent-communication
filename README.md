@@ -92,8 +92,10 @@ dispatch on stdin. What differs per harness is the live-steering door:
   sessions: per-message `claude -p --resume`, a long-lived `--input-format stream-json`
   process, or the research-preview channels.
 - **Codex** - `codex exec -` reads the prompt from stdin; `codex exec resume <id>`
-  continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>`
-  (needs a running daemon) or app-server JSON-RPC `turn/steer` (subject to change).
+  continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>
+  --message ...` persists the message and delivers it as a user message on the next
+  turn; app-server `turn/steer` goes mid-turn but is experimental. All three verified
+  live against a local OpenAI-compatible server.
 - **opencode** - `opencode run` takes the prompt as argv only; its server API is the
   door: `POST /api/session/<id>/prompt` with `{"prompt": {"text": ...}}` (steer by
   default; Basic auth user `opencode` once the server has a password).
