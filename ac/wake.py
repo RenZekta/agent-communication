@@ -64,7 +64,7 @@ def maybe_wake(key, text, cfg, rec):
         # notes carry <harness>:<session_id>; each harness's own watcher
         # claims the handoff, so the daemon never needs to know the harness
         harness, sep, target = (entry.get("notes") or "").partition(":")
-        if not sep or not target.strip():
+        if not sep or len(target.split()) != 1:
             return {"ok": False, "error": "relay target has no <harness>:<session_id> in notes"}
         d = os.path.join(util.state_dir(), "relay")
         os.makedirs(d, exist_ok=True)

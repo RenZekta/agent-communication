@@ -69,9 +69,10 @@ def tick(base, password):
         key, body = m.group(1), raw[sep + 2:]
         entry = registry.get(key) or {}
         harness, sep, session_id = (entry.get("notes") or "").partition(":")
+        session_id = session_id.split(" ", 1)[0]
         if sep and harness != HARNESS:
             continue  # another harness's watcher owns this handoff
-        if not sep or not session_id.strip():
+        if not sep or not session_id:
             _move(path, os.path.join(relay, "failed"), name)
             continue
         try:

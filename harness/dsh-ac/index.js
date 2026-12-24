@@ -216,7 +216,9 @@ export function apply(ctx) {
       if (key)
         throw new Error(`key "${key}" does not exist - addresses are assigned by the operator (ac label --key ${key}), never self-chosen; omit key to receive a minted one`)
       const minted = caller.id.slice(0, 8)
-      const note = await runAc(['label', args.desc, '--key', minted, '--wake', 'relay', '--notes', 'dsh:' + caller.id + ' self-issued'])
+      // notes stay machine-parseable <harness>:<session_id>; the minted-mode
+      // message below is where "self-issued" is told, not here
+      const note = await runAc(['label', args.desc, '--key', minted, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
       return out({ key: minted, note, mode: 'minted (self-issued; ask the operator to assign a stable key for addressable sessions)' })
     },
   }))
