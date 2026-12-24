@@ -94,8 +94,7 @@ dispatch on stdin. What differs per harness is the live-steering door:
   continues (`--json` exposes `thread_id`). Live door: `codex queue --thread <id>`
   (needs a running daemon) or app-server JSON-RPC `turn/steer` (subject to change).
 - **opencode** - `opencode run` takes the prompt as argv only; its server API is the
-  door: `harness/opencode-ac/watch.py` relays `<state>/relay/` handoffs to
-  `POST /api/session/<id>/synthetic` (Basic auth user `opencode`, steer by default).
+  door: `POST /api/session/<id>/synthetic` (Basic auth user `opencode`, steer by default).
 - **pi** - `pi --print` for one-shots; live door is RPC mode (JSONL over the child's
   stdin/stdout: `prompt` with `streamingBehavior: steer`) or an extension watcher calling
   `pi.sendUserMessage` with `deliverAs: "steer"`.
@@ -116,8 +115,9 @@ dispatch on stdin. What differs per harness is the live-steering door:
 - **Strands** - `strands -p` or piped stdin, `--session-id` to continue; no
   cross-process injection endpoint: ACP between turns, or own the loop via the SDK.
 
-Relay notes carry `<harness>:<session_id>`; each harness's watcher claims only its own
-handoffs from the shared `<state>/relay/` dir.
+Relay notes carry `<harness>:<session_id>`; `harness/relay-watch/watch.py` serves the
+`oc` and `kimi` doors and claims only its own handoffs from the shared `<state>/relay/`
+dir; the other doors are documented, not built.
 
 ## Operations notes
 
