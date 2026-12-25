@@ -9,7 +9,7 @@ still fine because 304s do not count).
 import json, os, subprocess, time
 import urllib.request
 
-from . import router, util
+from . import registry, router, util
 
 ENDPOINTS = {
     "commits": "repos/{r}/commits?sha={branch}&per_page=20",
@@ -73,39 +73,60 @@ def poll_once(cfg, quiet=True):
     """One pass over every configured watch; returns dispatches made."""
     st = util.read_json(_state_path(), {}) or {}
     node = cfg.get("node") or "node"
-    sent = 0
-    for entry in cfg.get("gh_watch") or []:
+    watches = list(cfg.get("gh_watch") or [])
+    # sessions may declare their own watches on their registry entry; a session
+    # can already run gh itself, so self-declaration adds convenience, not reach
+    for e in registry.all():
+        for spec in e.get("gh_watch") or []:
+            watches.append({"repo": spec.get("repo", ""), "watch": spec.get("watch") or [],
+                            "branch": spec.get("branch"), "to": e["key"]})
+    # one fetch per (repo, kind); every target declared on it shares the result
+    plan = {}
+    for entry in watches:
         repo = entry.get("repo", "")
         branch = entry.get("branch") or "master"
+        to = entry.get("to") or ""
         for kind in entry.get("watch") or []:
-            path = ENDPOINTS[kind].format(r=repo, branch=branch)
-            skey = repo + "|" + kind
-            rec = st.get(skey) or {}
-            status, body, etag = fetch(path, rec.get("etag"))
-            if status == 304:
-                continue
-            if status >= 400:
-                if not quiet:
-                    print("ghwatch: %s %s -> HTTP %s" % (repo, kind, status))
-                continue
-            try:
-                items = json.loads(body)
-            except ValueError:
-                continue
-            seen = rec.get("seen") or []
-            fresh = [(str(it.get(ID_FIELD[kind], "")), it) for it in items
-                     if it.get(ID_FIELD[kind])]
-            # the issues endpoint also lists PRs; the pulls kind owns those
-            if kind == "issues":
-                fresh = [(eid, it) for eid, it in fresh if "pull_request" not in it]
-            fresh = [(eid, it) for eid, it in fresh if eid not in seen]
-            for eid, it in fresh:
-                recd = router.handle_message(_msg(entry, kind, eid, it, node),
-                                             cfg, quiet=quiet)
-                if recd.get("action") == "dispatch":
+            b = plan.setdefault((repo, kind, branch),
+                                {"targets": [], "fresh": []})
+            if to and to not in b["targets"]:
+                b["targets"].append(to)
+    sent = 0
+    for (repo, kind, branch), b in plan.items():
+        rec = st.get(repo + "|" + kind) or {}
+        path = ENDPOINTS[kind].format(r=repo, branch=branch)
+        status, body, etag = fetch(path, rec.get("etag"))
+        if status == 304:
+            continue
+        if status >= 400:
+            if not quiet:
+                print("ghwatch: %s %s -> HTTP %s" % (repo, kind, status))
+            continue
+        try:
+            items = json.loads(body)
+        except ValueError:
+            continue
+        # seen is a watermark of announced events, not transport dedup: a
+        # subscription has no sender and no redelivery path, only re-observation
+        seen = rec.get("seen") or []
+        fresh = [(str(it.get(ID_FIELD[kind], "")), it) for it in items
+                 if it.get(ID_FIELD[kind])]
+        # the issues endpoint also lists PRs; the pulls kind owns those
+        if kind == "issues":
+            fresh = [(eid, it) for eid, it in fresh if "pull_request" not in it]
+        fresh = [(eid, it) for eid, it in fresh if eid not in seen]
+        for eid, it in fresh:
+            msg = _msg({"repo": repo}, kind, eid, it, node)
+            # force: the whole-message gate keys on content only, so each
+            # target is dispatched separately; the per-recipient gate
+            # (msg_id@key) is what keeps every target exactly-once
+            for t in b["targets"]:
+                recd = router.handle_message(dict(msg, to=t), cfg,
+                                             quiet=quiet, force=True)
+                if recd and recd.get("action") == "dispatch":
                     sent += 1
-            st[skey] = {"etag": etag or rec.get("etag"),
-                        "seen": ([eid for eid, _ in fresh] + seen)[:200],
-                        "ts": time.time()}
+        st[repo + "|" + kind] = {"etag": etag or rec.get("etag"),
+                                 "seen": ([eid for eid, _ in fresh] + seen)[:200],
+                                 "ts": time.time()}
     util.write_json(_state_path(), st)
     return sent

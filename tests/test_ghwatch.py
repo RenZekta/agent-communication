@@ -23,7 +23,7 @@ class GhWatch(unittest.TestCase):
             p = os.path.join(root, name)
             if os.path.exists(p):
                 os.remove(p)
-        shutil.rmtree(os.path.join(root, "inbox", "ghw"), ignore_errors=True)
+        shutil.rmtree(os.path.join(root, "sessions"), ignore_errors=True)
         registry.label("ghw", "watch target", wake="inbox")
         self.calls = []
         self.responses = {}
@@ -66,6 +66,25 @@ class GhWatch(unittest.TestCase):
         self.assertEqual(ghwatch.poll_once(CFG), 0)
         self.responses[path] = (200, json.dumps([C1, C2, C1]), "E3")
         self.assertEqual(ghwatch.poll_once(CFG), 0)
+
+    def test_session_declared_watch_dispatches_to_owner(self):
+        ghwatch.fetch = self._fake_fetch
+        cfg = dict(CFG, gh_watch=[])
+        registry.label("selfw", "self declarer", wake="inbox",
+                       gh_watch=[{"repo": "o/r", "watch": ["commits"]}])
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (200, json.dumps([C1]), "E1")
+        self.assertEqual(ghwatch.poll_once(cfg), 1)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "selfw")
+        self.assertEqual(len(os.listdir(inbox)), 1)
+
+    def test_two_targets_same_repo_kind_each_delivered(self):
+        ghwatch.fetch = self._fake_fetch
+        cfg = dict(CFG, gh_watch=[])
+        for k in ("tgt1", "tgt2"):
+            registry.label(k, "target", wake="inbox",
+                           gh_watch=[{"repo": "o/r", "watch": ["commits"]}])
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (200, json.dumps([C1]), "E1")
+        self.assertEqual(ghwatch.poll_once(cfg), 2)
 
     def test_pr_items_skipped_under_issues_kind(self):
         ghwatch.fetch = self._fake_fetch
