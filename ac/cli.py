@@ -1,5 +1,5 @@
-import argparse, json, os, shutil, sys
-from ac import config, endpoint, inbox, logcarrier, registry, router, threads, util
+import argparse, json, os, shutil, sys, time
+from ac import config, endpoint, ghwatch, inbox, logcarrier, registry, router, threads, util
 
 def _api(cfg):
     return inbox.AgentMail(cfg)
@@ -33,6 +33,17 @@ def cmd_forget(a):
         shutil.rmtree(mailbox)
     print("forgot %s: entry=%s threads=%s mailbox=%s"
           % (a.key, gone, freed or "none", had_mailbox))
+
+def cmd_ghwatch(a):
+    cfg = config.load()
+    if not cfg.get("gh_watch"):
+        sys.exit("no gh_watch entries in config")
+    while True:
+        n = ghwatch.poll_once(cfg, quiet=not a.verbose)
+        print("ghwatch: %d dispatch(es)" % n)
+        if not a.loop:
+            break
+        time.sleep(a.interval)
 
 def cmd_threads(a):
     for tid, rec in threads.all_binds().items():
@@ -249,6 +260,9 @@ def main():
     s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)
     s = sub.add_parser("forget", help="drop a session's address: entry, mailbox, thread binds")
     s.add_argument("key"); s.set_defaults(fn=cmd_forget)
+    s = sub.add_parser("ghwatch", help="poll configured GitHub watches for new events")
+    s.add_argument("--loop", action="store_true"); s.add_argument("--interval", type=int, default=120)
+    s.add_argument("--verbose", action="store_true"); s.set_defaults(fn=cmd_ghwatch)
     s = sub.add_parser("bind", help="bind a thread to a session key (fallback router resolution step)")
     s.add_argument("--thread", required=True)
     s.add_argument("--key", required=True)

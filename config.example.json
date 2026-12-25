@@ -17,6 +17,14 @@
     "secret": null
   },
   "router_fallback": "router",
+  "gh_watch": [
+    {
+      "repo": "owner/repo",
+      "watch": ["commits", "issues", "comments"],
+      "to": "worker",
+      "branch": "master"
+    }
+  ],
   "wake": {
     "mode": "paste",
     "command": [
