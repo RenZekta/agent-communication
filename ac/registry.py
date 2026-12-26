@@ -19,7 +19,7 @@ def valid_key(key):
     return re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", key or "") is not None
 
 def label(key, text, watch=None, notes=None, share_with=None, wake=None, members=None,
-          gh_watch=None):
+          subscriptions=None):
     if not valid_key(key):
         raise ValueError("bad session key: %r" % key)
     e = util.read_json(_p(key), {}) or {}
@@ -29,7 +29,7 @@ def label(key, text, watch=None, notes=None, share_with=None, wake=None, members
     if wake: e["wake"] = wake
     if watch is not None: e["watching_for"] = watch
     if notes is not None: e["notes"] = notes
-    if gh_watch is not None: e["gh_watch"] = gh_watch
+    if subscriptions is not None: e["subscriptions"] = subscriptions
     if members is not None:
         # a group fans out: traffic routed to this key is delivered to every
         # member (local key or key@node), recursively, cycles tolerated

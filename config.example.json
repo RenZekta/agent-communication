@@ -17,10 +17,11 @@
     "secret": null
   },
   "router_fallback": "router",
-  "gh_watch": [
+  "subscriptions": [
     {
       "repo": "owner/repo",
-      "watch": ["commits", "issues", "comments"],
+      "kinds": ["commits", "issues", "comments"],
+      "filter": ["term-one", "term-two"],
       "to": "worker",
       "branch": "master"
     }

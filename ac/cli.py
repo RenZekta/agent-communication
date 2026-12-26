@@ -1,5 +1,5 @@
 import argparse, json, os, shutil, sys, time
-from ac import config, endpoint, ghwatch, inbox, logcarrier, registry, router, threads, util
+from ac import config, endpoint, subscribe, inbox, logcarrier, registry, router, threads, util
 
 def _api(cfg):
     return inbox.AgentMail(cfg)
@@ -9,19 +9,23 @@ def cmd_label(a):
     if not key:
         sys.exit("need session key: --key K or AC_SESSION env (the session_id() seam)")
     e = registry.label(key, a.text, watch=a.watch, notes=a.notes,
-                       share_with=a.share_with, wake=a.wake, gh_watch=_gh_specs(a.gh_watch))
+                       share_with=a.share_with, wake=a.wake, subscriptions=_sub_specs(a.subscribe))
     print("labeled %s @ %s" % (e["key"], e["updated"]))
 
-def _gh_specs(specs):
+def _sub_specs(specs):
     if not specs:
         return None
     out = []
     for spec in specs:
-        repo, sep, kinds = spec.partition(":")
+        repo_kinds, sep2, filt = spec.partition(";")
+        repo, sep, kinds = repo_kinds.partition(":")
         if not sep:
-            sys.exit("--gh-watch wants repo:kind[,kind...]")
-        out.append({"repo": repo.strip(),
-                    "watch": [k.strip() for k in kinds.split(",") if k.strip()]})
+            sys.exit("--subscribe wants repo:kind[,kind...]")
+        entry = {"repo": repo.strip(),
+                 "kinds": [k.strip() for k in kinds.split(",") if k.strip()]}
+        if sep2 and filt.strip():
+            entry["filter"] = [f.strip() for f in filt.split(",") if f.strip()]
+        out.append(entry)
     return out
 
 def cmd_find(a):
@@ -46,13 +50,13 @@ def cmd_forget(a):
     print("forgot %s: entry=%s threads=%s mailbox=%s"
           % (a.key, gone, freed or "none", had_mailbox))
 
-def cmd_ghwatch(a):
+def cmd_subscribe(a):
     cfg = config.load()
-    if not cfg.get("gh_watch"):
-        sys.exit("no gh_watch entries in config")
+    if not cfg.get("subscriptions"):
+        sys.exit("no subscriptions entries in config")
     while True:
-        n = ghwatch.poll_once(cfg, quiet=not a.verbose)
-        print("ghwatch: %d dispatch(es)" % n)
+        n = subscribe.poll_once(cfg, quiet=not a.verbose)
+        print("subscribe: %d dispatch(es)" % n)
         if not a.loop:
             break
         time.sleep(a.interval)
@@ -264,8 +268,8 @@ def main():
     s.add_argument("--key"); s.add_argument("--watch")
     s.add_argument("--notes"); s.add_argument("--share-with", action="append", help="CC: mail routed to this session is also delivered to these keys/addresses")
     s.add_argument("--wake", choices=["paste", "inbox", "relay", "headless"])
-    s.add_argument("--gh-watch", action="append",
-                   help="session-declared GitHub watch, repo:kind[,kind...]; repeatable")
+    s.add_argument("--subscribe", action="append",
+                   help="session-declared GitHub subscription, repo:kind[,kind...][;term,term...]; repeatable")
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
     s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")
@@ -274,9 +278,9 @@ def main():
     s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)
     s = sub.add_parser("forget", help="drop a session's address: entry, mailbox, thread binds")
     s.add_argument("key"); s.set_defaults(fn=cmd_forget)
-    s = sub.add_parser("ghwatch", help="poll configured GitHub watches for new events")
+    s = sub.add_parser("subscribe", help="poll configured GitHub subscriptions for new events")
     s.add_argument("--loop", action="store_true"); s.add_argument("--interval", type=int, default=120)
-    s.add_argument("--verbose", action="store_true"); s.set_defaults(fn=cmd_ghwatch)
+    s.add_argument("--verbose", action="store_true"); s.set_defaults(fn=cmd_subscribe)
     s = sub.add_parser("bind", help="bind a thread to a session key (fallback router resolution step)")
     s.add_argument("--thread", required=True)
     s.add_argument("--key", required=True)

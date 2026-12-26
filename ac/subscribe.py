@@ -1,5 +1,5 @@
-"""GitHub watch: poll third-party repos for new events and inject them into
-the router as dispatches, so a watched side needs no setup at all.
+"""GitHub subscribe: poll third-party repos for new events and inject them into
+the router as dispatches, so a subscribed side needs no setup at all.
 
 Conditional requests (ETag / If-None-Match) make the poll nearly free: GitHub
 answers 304 without counting it against the rate limit (docs: best practices).
@@ -21,7 +21,7 @@ ID_FIELD = {"commits": "sha", "issues": "number", "comments": "id", "pulls": "nu
 
 
 def _state_path():
-    return os.path.join(util.state_dir(), "ghwatch.json")
+    return os.path.join(util.state_dir(), "subscriptions.json")
 
 
 def fetch(path, etag):
@@ -65,42 +65,80 @@ def _msg(entry, kind, eid, item, node):
         user = (item.get("user") or {}).get("login", "")
         body = "state %s by %s\nupdated %s\n%s" % (state, user,
                                                   item.get("updated_at", ""), url)
-    return {"from_addr": "ghwatch@" + node, "subject": subject, "body": body,
+    return {"from_addr": "subscribe@" + node, "subject": subject, "body": body,
             "thread_id": "gh:%s:%s" % (repo, kind), "to": entry.get("to", "")}
 
 
+def _haystack(kind, item):
+    if kind == "commits":
+        return (item.get("commit") or {}).get("message", "").lower()
+    if kind == "comments":
+        return (item.get("body") or "").lower()
+    labels = " ".join(l.get("name", "") for l in item.get("labels") or [])
+    return ("%s %s %s" % (item.get("title", ""), item.get("body", ""), labels)).lower()
+
+
+def _matches(terms, hay):
+    return any(t.lower() in hay for t in terms)
+
+
+def _notified(repo, kind, item, terms, parent_cache):
+    if _matches(terms, _haystack(kind, item)):
+        return True
+    if kind != "comments":
+        return False
+    # a comment matches when the issue under it does; the parent is fetched
+    # once and cached as a lowercased haystack so filter edits re-match free
+    num = (item.get("issue_url") or "").rsplit("/", 1)[-1]
+    if not num:
+        return False
+    if num not in parent_cache:
+        status, body, _etag = fetch("repos/%s/issues/%s" % (repo, num), None)
+        parent_cache[num] = ""
+        if status == 200:
+            try:
+                parent_cache[num] = _haystack("issues", json.loads(body))
+            except ValueError:
+                pass
+    return _matches(terms, parent_cache[num])
+
+
 def poll_once(cfg, quiet=True):
-    """One pass over every configured watch; returns dispatches made."""
+    """One pass over every configured subscription; returns dispatches made."""
     st = util.read_json(_state_path(), {}) or {}
     node = cfg.get("node") or "node"
-    watches = list(cfg.get("gh_watch") or [])
-    # sessions may declare their own watches on their registry entry; a session
+    subs = list(cfg.get("subscriptions") or [])
+    # sessions may declare their own subscriptions on their registry entry; a session
     # can already run gh itself, so self-declaration adds convenience, not reach
     for e in registry.all():
-        for spec in e.get("gh_watch") or []:
-            watches.append({"repo": spec.get("repo", ""), "watch": spec.get("watch") or [],
+        for spec in e.get("subscriptions") or []:
+            subs.append({"repo": spec.get("repo", ""), "kinds": spec.get("kinds") or [],
                             "branch": spec.get("branch"), "to": e["key"]})
     # one fetch per (repo, kind); every target declared on it shares the result
     plan = {}
-    for entry in watches:
+    for entry in subs:
         repo = entry.get("repo", "")
         branch = entry.get("branch") or "master"
         to = entry.get("to") or ""
-        for kind in entry.get("watch") or []:
+        for kind in entry.get("kinds") or []:
             b = plan.setdefault((repo, kind, branch),
                                 {"targets": [], "fresh": []})
             if to and to not in b["targets"]:
                 b["targets"].append(to)
+            for term in entry.get("filter") or []:
+                if term not in b.setdefault("filter", []):
+                    b["filter"].append(term)
     sent = 0
     for (repo, kind, branch), b in plan.items():
         rec = st.get(repo + "|" + kind) or {}
+        parent_cache = rec.get("parent") or {}
         path = ENDPOINTS[kind].format(r=repo, branch=branch)
         status, body, etag = fetch(path, rec.get("etag"))
         if status == 304:
             continue
         if status >= 400:
             if not quiet:
-                print("ghwatch: %s %s -> HTTP %s" % (repo, kind, status))
+                print("subscribe: %s %s -> HTTP %s" % (repo, kind, status))
             continue
         try:
             items = json.loads(body)
@@ -116,6 +154,9 @@ def poll_once(cfg, quiet=True):
             fresh = [(eid, it) for eid, it in fresh if "pull_request" not in it]
         fresh = [(eid, it) for eid, it in fresh if eid not in seen]
         for eid, it in fresh:
+            if b.get("filter") and not _notified(repo, kind, it, b["filter"],
+                                                 parent_cache):
+                continue  # observed but not announced; still consumes the watermark
             msg = _msg({"repo": repo}, kind, eid, it, node)
             # force: the whole-message gate keys on content only, so each
             # target is dispatched separately; the per-recipient gate
@@ -127,6 +168,7 @@ def poll_once(cfg, quiet=True):
                     sent += 1
         st[repo + "|" + kind] = {"etag": etag or rec.get("etag"),
                                  "seen": ([eid for eid, _ in fresh] + seen)[:200],
+                                 "parent": parent_cache,
                                  "ts": time.time()}
     util.write_json(_state_path(), st)
     return sent
