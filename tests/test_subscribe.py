@@ -128,6 +128,44 @@ class Subscribe(unittest.TestCase):
         with open(os.path.join(inbox, os.listdir(inbox)[0])) as f:
             self.assertIn("path regressed on idle", f.read())
 
+    def test_exact_thread_term_pins_one_issue(self):
+        subscribe.fetch = self._fake_fetch
+        cfg = dict(CFG, subscriptions=[{"repo": "o/r", "kinds": ["issues"],
+                                   "to": "ghw", "filter": ["#11"]}])
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (304, "", None)
+        issue_111 = {"number": 111, "title": "#11 regression", "body": "",
+                     "labels": [], "user": {"login": "dev"}, "updated_at": "t",
+                     "html_url": "u5"}
+        self.responses["repos/o/r/issues?state=all&sort=updated&per_page=20"] = (
+            200, json.dumps([ISSUE_ROCM, issue_111]), "E1")
+        self.assertEqual(subscribe.poll_once(cfg), 1)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "ghw")
+        with open(os.path.join(inbox, os.listdir(inbox)[0])) as f:
+            self.assertIn("#11 ROCm crash on idle", f.read())
+
+    def test_exact_thread_term_pins_comments_via_parent(self):
+        subscribe.fetch = self._fake_fetch
+        cfg = dict(CFG, subscriptions=[{"repo": "o/r", "kinds": ["comments"],
+                                   "to": "ghw", "filter": ["#12"]}])
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (304, "", None)
+        self.responses["repos/o/r/issues?state=all&sort=updated&per_page=20"] = (304, "", None)
+        self.responses["repos/o/r/issues/comments?sort=created&per_page=30"] = (
+            200, json.dumps([COMMENT_PLAIN, COMMENT_VULKAN]), "E1")
+        self.assertEqual(subscribe.poll_once(cfg), 1)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "ghw")
+        with open(os.path.join(inbox, os.listdir(inbox)[0])) as f:
+            self.assertIn("path regressed on idle", f.read())
+
+    def test_exact_term_on_commits_matches_by_reference(self):
+        subscribe.fetch = self._fake_fetch
+        cfg = dict(CFG, subscriptions=[{"repo": "o/r", "kinds": ["commits"],
+                                   "to": "ghw", "filter": ["#11"]}])
+        c3 = {"sha": "c" * 40, "html_url": "u6", "author": {"login": "dev"},
+              "commit": {"message": "closes #11 for real"}}
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (
+            200, json.dumps([c3]), "E1")
+        self.assertEqual(subscribe.poll_once(cfg), 1)
+
     def test_pr_items_skipped_under_issues_kind(self):
         subscribe.fetch = self._fake_fetch
         self.responses["repos/o/r/commits?sha=master&per_page=20"] = (304, "", None)

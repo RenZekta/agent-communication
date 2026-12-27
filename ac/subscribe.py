@@ -82,16 +82,35 @@ def _matches(terms, hay):
     return any(t.lower() in hay for t in terms)
 
 
+def _split_terms(terms):
+    """#<digits> terms pin one thread exactly; the rest match as text."""
+    exact, subs = set(), []
+    for t in terms:
+        if t.startswith("#") and t[1:].isdigit():
+            exact.add(t[1:])
+        else:
+            subs.append(t)
+    return exact, subs
+
+
 def _notified(repo, kind, item, terms, parent_cache):
-    if _matches(terms, _haystack(kind, item)):
-        return True
+    exact, subs = _split_terms(terms)
+    if kind == "commits":
+        # commits carry no thread number; a #N term meets commit text like any term
+        return _matches(terms, _haystack(kind, item))
     if kind != "comments":
-        return False
-    # a comment matches when the issue under it does; the parent is fetched
-    # once and cached as a lowercased haystack so filter edits re-match free
+        if str(item.get("number", "")) in exact:
+            return True
+        return _matches(subs, _haystack(kind, item))
+    if _matches(subs, _haystack(kind, item)):
+        return True
     num = (item.get("issue_url") or "").rsplit("/", 1)[-1]
     if not num:
         return False
+    if num in exact:
+        return True
+    # a comment matches when the issue under it does; the parent is fetched
+    # once and cached as a lowercased haystack so filter edits re-match free
     if num not in parent_cache:
         status, body, _etag = fetch("repos/%s/issues/%s" % (repo, num), None)
         parent_cache[num] = ""
@@ -100,7 +119,7 @@ def _notified(repo, kind, item, terms, parent_cache):
                 parent_cache[num] = _haystack("issues", json.loads(body))
             except ValueError:
                 pass
-    return _matches(terms, parent_cache[num])
+    return _matches(subs, parent_cache[num])
 
 
 def poll_once(cfg, quiet=True):

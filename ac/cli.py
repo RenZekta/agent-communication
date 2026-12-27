@@ -269,7 +269,7 @@ def main():
     s.add_argument("--notes"); s.add_argument("--share-with", action="append", help="CC: mail routed to this session is also delivered to these keys/addresses")
     s.add_argument("--wake", choices=["paste", "inbox", "relay", "headless"])
     s.add_argument("--subscribe", action="append",
-                   help="session-declared GitHub subscription, repo:kind[,kind...][;term,term...]; repeatable")
+                   help="session-declared GitHub subscription, repo:kind[,kind...][;term,term...]; #N pins one thread; repeatable")
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
     s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")
