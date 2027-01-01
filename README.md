@@ -11,7 +11,7 @@ cp config.example.json config.json   # gitignored; or ~/.routing/ac/config.json
 scripts/label.sh "wip: registry" --watch "invoice from acme" --share-with alice@example.com
 scripts/find.sh --match invoice
 # 1. tailnet - the only transport with transport-verified identity and live DMs (both nodes on Tailscale):
-scripts/endpoint.sh                        # POST /ac bound to the tailnet IP (see Operations)
+ac endpoint                                  # POST /ac bound to the tailnet IP (see Operations)
 ac send --to worker@ares-l --subject "test loop" --text "hello"   # key@node; `ac peers` for discovery
 
 # 2. git repo - store-and-forward with a real allowlist: the repo collaborator list is the trust set
@@ -134,7 +134,7 @@ New peer on another machine? `docs/GUIDE.md` walks a non-programmer through it.
 
 ## Operations notes
 
-- `scripts/endpoint.sh` runs the tailnet carrier. Bind to the tailscale IP (`tailscale ip -4`) so the socket exists only inside the tailnet; optional shared secret via first line of `~/.routing/ac/tailnet_secret` (sent as `X-AC-Secret`).
+- `ac endpoint` runs the tailnet carrier; `--bind` to the tailscale IP (`tailscale ip -4`) so the socket exists only inside the tailnet, `--port` for the listen port (default 9310). Optional shared secret: `AC_TAILNET_SECRET` env (takes precedence) or `tailnet.secret` in config - sent as `X-AC-Secret` on every outbound send and enforced on incoming `POST /ac`, so enabling a secret never makes a node reject its own mail.
 - `AC_ENDPOINT_DEV=1` opens the tailnet gate for local testing - loopback bind only.
 - Log plane: create a private repo (e.g. `gh repo create <you>/ac-log --private`), add `log_repo.remote` to config, run `ac logpush` once; poll cycles publish after that. Peers become collaborators to join the board.
 

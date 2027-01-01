@@ -41,7 +41,7 @@ Save the file.
 
 **A. Both machines on Tailscale (recommended).** Keep a terminal open here:
 
-    scripts/endpoint.sh
+    python3 -m ac.cli endpoint
 
 It prints the address it listens on. Leave it running while you work.
 

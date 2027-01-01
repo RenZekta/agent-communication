@@ -61,10 +61,17 @@ def handle_envelope(data, node, cfg, remote_id=""):
     return {"ok": True, "action": rec["action"], "detail": rec["detail"],
             "msg_id": rec["msg_id"], "wake": rec.get("wake")}
 
+def _tailnet_secret(cfg):
+    # serve() rejects a mismatched X-AC-Secret once a secret is set, so
+    # every outbound send must read it through here or an enabled secret
+    # makes a node reject its own mail. Env wins over config.
+    return (os.environ.get("AC_TAILNET_SECRET")
+            or (cfg.get("tailnet") or {}).get("secret") or None)
+
 def serve(bind="127.0.0.1", port=9310, config_path=None, quiet=False):
     import http.server
     cfg = config.load(config_path)
-    secret = os.environ.get("AC_TAILNET_SECRET") or cfg.get("tailnet", {}).get("secret")
+    secret = _tailnet_secret(cfg)
     dev = bool(os.environ.get(DEV_ENV))
     if dev and not quiet:
         print("[dev mode: tailnet gate is open, bind to loopback only]")
@@ -122,9 +129,13 @@ def send(cfg, url, from_addr, subject, body, key=None, timeout=15):
         import uuid
         tid = str(uuid.uuid4())
         subject = "[r:%s] %s" % (key, subject) if subject else "[r:%s]" % key
+    headers = {"Content-Type": "application/json"}
+    secret = _tailnet_secret(cfg)
+    if secret:
+        headers["X-AC-Secret"] = secret
     req = urllib.request.Request(url, data=json.dumps(
         {"from": from_addr, "subject": subject, "body": body, "thread": tid}).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
+        headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode())
     if tid:

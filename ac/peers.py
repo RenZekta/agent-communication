@@ -46,7 +46,9 @@ def send_to(to_addr, from_addr, subject, body, cfg, thread=None, timeout=15):
         return False, "no endpoint configured for node %r" % (node,)
     payload = {"from": from_addr, "to": key, "subject": subject,
                "body": body, "thread": thread}
-    secret = (cfg.get("tailnet") or {}).get("secret")
+    # local import: endpoint imports this module at module level
+    from . import endpoint
+    secret = endpoint._tailnet_secret(cfg)
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"},
                                  method="POST")
@@ -69,4 +71,3 @@ def roster(node, cfg, timeout=10):
         return data.get("sessions", []), None
     except Exception as e:
         return None, "%s: %s" % (type(e).__name__, str(e)[:200])
-
