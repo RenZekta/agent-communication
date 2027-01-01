@@ -255,7 +255,11 @@ export function apply(ctx) {
       // a Session provisioned by ac_subsession already holds an address (with
       // its owner); reuse it rather than minting a second, colliding one
       const existing = await acKeyForSession(caller.id)
-      const minted = existing || caller.id.slice(0, 8)
+      // session ids are session-<uuid>, so the first uuid group is unique per
+      // Session; a collision (or a non-uuid id) falls back to a random key
+      let minted = existing || (caller.id.match(/session-([0-9a-f]{8})/) || [])[1] || ''
+      while (!minted || (await readRegistryEntry(ctx, minted)))
+        minted = 'ses-' + randomBytes(3).toString('hex')
       // notes stay machine-parseable <harness>:<session_id>; the minted-mode
       // message below is where "self-issued" is told, not here
       const note = await runAc(['label', args.desc, '--key', minted, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
