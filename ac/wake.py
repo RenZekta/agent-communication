@@ -26,8 +26,12 @@ as paste lines for a human to relay.
 """
 import os
 import subprocess
+import time
 
 from . import registry, util
+
+# Recent wake timestamps per target key, for the rate cap; pruned to one hour.
+_wakes = {}
 
 def _load_env_file(path):
     """KEY=VALUE lines (ignore blank/#). Secrets live here, never in the repo/config."""
@@ -56,6 +60,19 @@ def maybe_wake(key, text, cfg, rec):
         return None
     if is_self(rec.get("from"), cfg):
         return {"ok": False, "skipped": "self-sent (loop guard)"}
+    # relay and headless actively push into a session and can be re-triggered
+    # in a loop, so they are capped per target per hour (wake.rate_per_hour,
+    # default 20; 0 disables). inbox is a passive mailbox the session drains on
+    # its own schedule, and paste is relayed by a human, so neither counts.
+    if mode in ("relay", "headless"):
+        cap = w.get("rate_per_hour", 20)
+        now = time.time()
+        recent = [t for t in _wakes.get(key, []) if t > now - 3600]
+        if cap > 0 and len(recent) >= cap:
+            return {"ok": False,
+                    "skipped": "rate-limited: %d wakes in the last hour" % len(recent)}
+        if cap > 0:
+            _wakes[key] = recent + [now]
     if mode == "relay":
         # the daemon still cannot touch the harness, so it drops the handoff
         # in <state>/relay/ and the harness-side watcher (installed as part

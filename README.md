@@ -81,6 +81,7 @@ Wake means delivering the dispatch to the target's *native message surface*. Per
 - `headless` mode runs `wake.command` with the dispatch text on **stdin** (never argv - no injection surface) plus `AC_TARGET`/`AC_MSG_ID` env - for harnesses with no live session to deliver into. A spawned one-shot worker carries its own model access: `wake.env_file` (default `~/.routing/ac/env`, `KEY=VALUE` lines) is merged into its environment.
 - **Fallback router agent**: set config `router_fallback` to a session key; mail matching no daemon rule is delivered to that session's mailbox too - with the full text (kept local), a registry digest, and resolution steps. The agent decides, then `ac bind --thread T --key K` + `ac reclassify <msg_id>` - the decision is taught back, so the next message on that thread arrives directly with no model in the loop.
 - **Loop guard**: messages whose sender is one of our own inboxes never wake - a session answering via AC cannot re-trigger itself into an infinity loop.
+- **Rate cap**: `relay` and `headless` wakes are capped per target per hour (`wake.rate_per_hour`, default 20; 0 disables). A reply loop that keeps re-triggering active delivery stops at the cap and the dispatch stays in the log instead of being pushed again. `inbox` and `paste` are passive (mailbox / human relay) and are never capped, so a burst cannot drop mail.
 
 ## Harness adapters
 

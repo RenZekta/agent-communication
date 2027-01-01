@@ -87,6 +87,39 @@ class Wake(unittest.TestCase):
         self.assertEqual(rec["action"], "dispatch")
         self.assertIsNone(rec.get("wake"))
 
+    def test_rate_cap_blocks_active_wakes_per_hour(self):
+        wake._wakes.clear()
+        registry.label("capped", "rate cap target", wake="headless")
+        cfg = dict(H_CFG, wake=dict(H_CFG["wake"], rate_per_hour=2))
+        r1 = wake.maybe_wake("capped", "one", cfg, {"from": "f@y.com", "msg_id": "c1"})
+        r2 = wake.maybe_wake("capped", "two", cfg, {"from": "f@y.com", "msg_id": "c2"})
+        r3 = wake.maybe_wake("capped", "three", cfg, {"from": "f@y.com", "msg_id": "c3"})
+        self.assertTrue(r1["ok"] and r2["ok"], (r1, r2))
+        self.assertFalse(r3["ok"])
+        self.assertIn("rate-limited", r3["skipped"])
+        wake._wakes.clear()
+
+    def test_inbox_mode_is_never_rate_capped(self):
+        wake._wakes.clear()
+        registry.label("inbox-capped", "passive mailbox", wake="inbox")
+        cfg = dict(H_CFG, wake=dict(H_CFG["wake"], rate_per_hour=1))
+        for i in range(4):
+            r = wake.maybe_wake("inbox-capped", "x", cfg,
+                                {"from": "f@y.com", "msg_id": "ib%d" % i})
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["delivered"], "inbox")
+        wake._wakes.clear()
+
+    def test_rate_cap_zero_disables(self):
+        wake._wakes.clear()
+        registry.label("uncapped", "no cap", wake="headless")
+        cfg = dict(H_CFG, wake=dict(H_CFG["wake"], rate_per_hour=0))
+        for i in range(3):
+            r = wake.maybe_wake("uncapped", "x", cfg,
+                                {"from": "f@y.com", "msg_id": "u%d" % i})
+            self.assertTrue(r["ok"], r)
+        wake._wakes.clear()
+
 if __name__ == "__main__":
     unittest.main()
 
