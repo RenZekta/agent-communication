@@ -12,7 +12,7 @@ Doors, by mechanism:
            body carries a `code` field: 0 is the real success, HTTP 200)
   turn-boundary injection (next turn of that session):
     codex  codex queue --thread <id> --message <text>
-    claude claude -p --resume <id> <text>
+    claude claude -p --resume <id>, dispatch on stdin
     strands strands -p --session-id <id> <text>
     pi     pi -r <id> -p <text>
     crush  crush run -s <id>, dispatch on stdin
@@ -164,7 +164,7 @@ DOORS = {
     "codex": _cli_door("AC_CODEX_CMD", "codex",
                        ["queue", "--thread", "{id}", "--message", "{text}"]),
     "claude": _cli_door("AC_CLAUDE_CMD", "claude",
-                        ["-p", "--resume", "{id}", "{text}"]),
+                        ["-p", "--resume", "{id}"], stdin=True),
     "strands": _cli_door("AC_STRANDS_CMD", "strands",
                          ["-p", "--session-id", "{id}", "{text}"]),
     "pi": _cli_door("AC_PI_CMD", "pi", ["-r", "{id}", "-p", "{text}"]),

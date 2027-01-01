@@ -153,7 +153,7 @@ class RelayWatch(unittest.TestCase):
     def test_turn_boundary_cli_doors(self):
         cases = [
             ("codex", "AC_CODEX_CMD", False, "ARGS:queue --thread ses_1 --message dispatch body"),
-            ("claude", "AC_CLAUDE_CMD", False, "ARGS:-p --resume ses_1 dispatch body"),
+            ("claude", "AC_CLAUDE_CMD", True, "ARGS:-p --resume ses_1\ndispatch body"),
             ("strands", "AC_STRANDS_CMD", False, "ARGS:-p --session-id ses_1 dispatch body"),
             ("pi", "AC_PI_CMD", False, "ARGS:-r ses_1 -p dispatch body"),
             ("crush", "AC_CRUSH_CMD", True, "ARGS:run -s ses_1\ndispatch body"),
