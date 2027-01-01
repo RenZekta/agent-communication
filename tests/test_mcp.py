@@ -36,7 +36,8 @@ class MCP(unittest.TestCase):
     def test_tools_listed(self):
         names = {t["name"] for t in self.call("tools/list")["result"]["tools"]}
         self.assertEqual(names, {"ac_inbox", "ac_send", "ac_roster", "ac_describe",
-                                 "ac_threads", "ac_bind", "ac_reclassify"})
+                                 "ac_watch", "ac_forget", "ac_threads", "ac_bind",
+                                 "ac_reclassify"})
 
     def test_send_dm_then_inbox_drain(self):
         text, err = self.tool("ac_send", {"to": "w1", "subject": "ping", "body": "work item"})
@@ -79,6 +80,46 @@ class MCP(unittest.TestCase):
         self.assertTrue(r["result"].get("isError"))
         self.assertIn("assigned by the operator", r["result"]["content"][0]["text"])
 
+    def test_watch_updates_own_entry(self):
+        text, err = self.tool("ac_watch", {"label": "now working", "watch": "beta;gamma"})
+        self.assertFalse(err)
+        e = registry.get("w1")
+        self.assertEqual(e["label"], "now working")
+        self.assertEqual(e["watching_for"], "beta;gamma")
+        self.assertEqual(e.get("wake"), "inbox")  # field not given stays untouched
+        self.assertIn("w1", text)
+
+    def test_watch_field_merge_semantics(self):
+        registry.label("w1", "worker one", share_with=["old@x.com"])
+        args = {"share_with": ["mirror@x.com"], "members": [], "watch": ""}
+        text, err = self.tool("ac_watch", args)
+        self.assertFalse(err)
+        e = registry.get("w1")
+        self.assertEqual(e["share_with"], ["old@x.com", "mirror@x.com"])  # appends
+        self.assertEqual(e["members"], [])                                # [] clears
+        self.assertEqual(e["watching_for"], "")                           # "" clears
+
+    def test_watch_missing_key_refused(self):
+        r = mcpd.handle({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                         "params": {"name": "ac_watch", "arguments": {"label": "x"}}},
+                        "nosuch", self.cfg)
+        self.assertTrue(r["result"].get("isError"))
+        self.assertIn("assigned by the operator", r["result"]["content"][0]["text"])
+
+    def test_watch_no_fields_returns_note(self):
+        text, err = self.tool("ac_watch")
+        self.assertFalse(err)
+        self.assertEqual(registry.get("w1")["label"], "worker one")
+        self.assertIn("worker one", text)
+
+    def test_forget_removes_own_entry(self):
+        threads.bind("T-9", "w1")
+        text, err = self.tool("ac_forget")
+        self.assertFalse(err)
+        self.assertIn("forgot w1: entry=True", text)
+        self.assertIsNone(registry.get("w1"))
+        self.assertNotIn("T-9", threads.all_binds())
+
     def test_router_duty_gated_to_router(self):
         # this server speaks as w1; make cfg point the router role elsewhere
         cfg = dict(self.cfg)
@@ -114,7 +155,7 @@ class MCP(unittest.TestCase):
         mcpd.serve(stdin=io.StringIO(inp), stdout=out, key="w1", cfg=self.cfg)
         resp = [json.loads(x) for x in out.getvalue().splitlines()]
         self.assertEqual([r["id"] for r in resp], [1, 2])
-        self.assertEqual(len(resp[1]["result"]["tools"]), 7)
+        self.assertEqual(len(resp[1]["result"]["tools"]), 9)
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,15 @@ def _tools():
           {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}, "thread": {"type": "string"}, "session": {"type": "boolean"}}, ("to", "body")),
         t("ac_roster", "List local sessions and every configured peer published sessions (key@node :: label).", {}),
         t("ac_describe", "Update this session's own label (self-description shown in rosters). The entry must already exist - addresses are assigned by the operator, never self-chosen.", {"text": {"type": "string"}}, ("text",)),
+        t("ac_watch", "Update this session's own registry entry; only the fields given change. watch is ';'-separated terms that route mail here; subscribe is a list of {repo, kinds} objects; share_with appends CC addresses. The entry must already exist - addresses are assigned by the operator, never self-created.",
+          {"label": {"type": "string"},
+           "watch": {"type": "string"},
+           "subscribe": {"type": "array", "items": {"type": "object",
+                         "properties": {"repo": {"type": "string"},
+                                        "kinds": {"type": "array", "items": {"type": "string"}}}}},
+           "share_with": {"type": "array", "items": {"type": "string"}},
+           "members": {"type": "array", "items": {"type": "string"}}}),
+        t("ac_forget", "Forget this session's own address: removes the registry entry, its thread bindings, and its mailbox.", {}),
         t("ac_threads", "Show current thread bindings (router-agent duty).", {}),
         t("ac_bind", "Bind a thread id to a session key so future traffic routes directly (router-agent duty; only the configured router session may call this).",
           {"thread": {"type": "string"}, "key": {"type": "string"}}, ("thread", "key")),
@@ -75,6 +84,22 @@ def _call(name, args, key, cfg):
             raise ValueError("no session entry for %r - addresses are assigned by the operator (ac label --key ...), never self-created" % (key,))
         e = registry.label(key, args["text"])  # label text only: annotate own entry
         return "described %s: %s" % (e["key"], e["label"])
+    if name == "ac_watch":
+        existing = registry.get(key)
+        if not existing:
+            raise ValueError("no session entry for %r - addresses are assigned by the operator (ac label --key ...), never self-created" % (key,))
+        given = {k: args[k] for k in ("label", "watch", "subscribe", "share_with", "members")
+                 if args.get(k) is not None}
+        if not given:
+            return "nothing to update; current label: %s" % (existing.get("label") or "(none)")
+        # registry.label always rewrites label and merges the rest (None = no
+        # change), so echo the stored label when the caller gave none
+        e = registry.label(key, given.get("label", existing.get("label", "")),
+                           watch=given.get("watch"), subscriptions=given.get("subscribe"),
+                           share_with=given.get("share_with"), members=given.get("members"))
+        return "updated %s: %s" % (e["key"], ", ".join(sorted(given)))
+    if name == "ac_forget":
+        return _capture(cli.cmd_forget, SimpleNamespace(key=key, config=cp))
     if name == "ac_threads":
         binds = threads.all_binds()
         if not binds:
@@ -150,4 +175,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
