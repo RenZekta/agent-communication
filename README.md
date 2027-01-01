@@ -91,7 +91,8 @@ config line, and `wake` mode `headless` spawns the harness's one-shot CLI with t
 dispatch on stdin. What differs per harness is the live-steering door:
 
 - **DSH** - reference adapter: the bundle's relay watcher steers live sessions
-  (`sessionController.steer`); `ac_register` injects the session id.
+  (`sessionController.steer`); `ac_register` injects the session id. `ac_subsession`
+  provisions a subsession as a real DSH Session owned by the calling session.
 - **Claude Code** - `claude -p` reads the prompt from stdin; `--resume <id>` continues a
   saved session (`--output-format json` exposes `session_id`). No door into interactive
   sessions: per-message `claude -p --resume`, a long-lived `--input-format stream-json`

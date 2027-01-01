@@ -6,6 +6,7 @@
  * @module @local/ac-harness
  */
 import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -207,6 +208,21 @@ export function apply(ctx) {
     }
   }
 
+  // The AC address a Session already holds (registry notes 'dsh:<id>'), or null.
+  async function acKeyForSession(sessionId) {
+    const { stateDir } = await acEnv()
+    const dir = join(stateDir, 'sessions')
+    let names
+    try { names = await readdir(dir) } catch { return null }
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue
+      let e
+      try { e = JSON.parse(await readFile(join(dir, name), 'utf8')) } catch { continue }
+      if ((e.notes || '').split(' ')[0] === 'dsh:' + sessionId) return e.key
+    }
+    return null
+  }
+
   ctx.tools.register(defineTool({
     name: 'ac_register',
     host: 'independent',
@@ -236,11 +252,16 @@ export function apply(ctx) {
       }
       if (key)
         throw new Error(`key "${key}" does not exist - addresses are assigned by the operator (ac label --key ${key}), never self-chosen; omit key to receive a minted one`)
-      const minted = caller.id.slice(0, 8)
+      // a Session provisioned by ac_subsession already holds an address (with
+      // its owner); reuse it rather than minting a second, colliding one
+      const existing = await acKeyForSession(caller.id)
+      const minted = existing || caller.id.slice(0, 8)
       // notes stay machine-parseable <harness>:<session_id>; the minted-mode
       // message below is where "self-issued" is told, not here
       const note = await runAc(['label', args.desc, '--key', minted, '--wake', 'relay', '--notes', 'dsh:' + caller.id])
-      return out({ key: minted, note, mode: 'minted (self-issued; ask the operator to assign a stable key for addressable sessions)' })
+      return out({ key: minted, note, mode: existing
+        ? 'reused the address provisioned for this Session'
+        : 'minted (self-issued; ask the operator to assign a stable key for addressable sessions)' })
     },
   }))
 
@@ -329,6 +350,60 @@ export function apply(ctx) {
         try { await ctx.sessionController.rename({ sessionId: id, title: name }); titled = true } catch { /* naming is cosmetic; provisioning succeeds without it */ }
       }
       return out({ session_id: id, registered: registered || null, ...(titled ? { titled: true } : {}) })
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'ac_subsession',
+    host: 'independent',
+    description:
+      'Create a subsession: a real DSH Session you own, for a worker agent you run. It sits beside you in the sidebar, you pick its model, and only you may send it mail - everyone else is dropped - and it stays hidden from rosters. Returns the new Session id and its AC key. The calling session must already be registered (ac_register); it becomes the owner.',
+    parameters: {
+      label: { type: 'string', required: true, description: 'One-line description of what this subsession works on.' },
+      cwd: { type: 'string', description: 'Directory the subsession owns; defaults to the calling session workspace.' },
+      model: { type: 'string', description: 'provider/model route to run on; omit to keep the preset default.' },
+      preset: { type: 'string', description: 'Agent preset for the new Session; the configured default when omitted.' },
+      session_title: { type: 'string', description: 'Sidebar display name; defaults to the label.' },
+    },
+    output: jsonOut,
+    async execute(args, exec) {
+      const caller = exec.agent
+      if (caller === undefined) throw new ToolContextUnavailableError('ac_subsession requires a calling agent')
+      // the owner is the calling session's own AC address; it must exist first
+      const owner = await acKeyForSession(caller.id)
+      if (!owner) throw new ToolArgsError(['the calling session is not registered with AC;',
+        'call ac_register first so the subsession has an owner'])
+      let ws
+      if (args.cwd) {
+        ws = ctx.workspaceRegistry.list().find(w => w.path === args.cwd) ??
+             await ctx.workspaceRegistry.create(args.cwd, args.label)
+      } else {
+        ws = ctx.workspaceRegistry.list().find(w => w.sessionIds.includes(caller.id))
+        if (!ws) throw new ToolArgsError(['the calling session is in no workspace; pass cwd explicitly'])
+      }
+      const id = (await ctx.sessionController.create({ workspaceId: ws.id, agentPreset: args.preset })).sessionId
+      // mint a free subsession key, then register it as owned by the caller so
+      // the router guard and roster hiding apply from the first message on
+      let key
+      do { key = 'sub-' + randomBytes(3).toString('hex') } while (await readRegistryEntry(ctx, key))
+      const reg = ['label', args.label, '--key', key, '--wake', 'relay',
+                   '--notes', 'dsh:' + id, '--owner', owner]
+      if (args.model) reg.push('--model', args.model)
+      await runAc(reg)
+      try { await ctx.sessionController.rename({ sessionId: id, title: args.session_title || args.label }) }
+      catch { /* naming is cosmetic; the subsession exists either way */ }
+      const result = { session_id: id, key, owner, model: args.model || null }
+      if (args.model) {
+        const slash = args.model.indexOf('/')
+        if (slash < 1) result.model_error = 'model wants "provider/model"; left on the preset default'
+        else {
+          try {
+            await ctx.sessionController.selectModel({ sessionId: id,
+              provider: args.model.slice(0, slash), model: args.model.slice(slash + 1) })
+          } catch (err) { result.model_error = String((err && err.message) || err) }
+        }
+      }
+      return out(result)
     },
   }))
 
