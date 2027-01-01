@@ -13,6 +13,8 @@ C1 = {"sha": "a" * 40, "html_url": "u1", "author": {"login": "dev"},
       "commit": {"message": "fix the bug\n\nbody line"}}
 C2 = {"sha": "b" * 40, "html_url": "u2", "author": {"login": "dev"},
       "commit": {"message": "second commit"}}
+C3 = {"sha": "c" * 40, "html_url": "u7", "author": {"login": "other"},
+      "commit": {"message": "work by someone else"}}
 
 
 ISSUE_ROCM = {"number": 11, "title": "ROCm crash on idle", "body": "",
@@ -187,6 +189,44 @@ class Subscribe(unittest.TestCase):
         self.responses[path] = (304, "", "E1")
         subscribe.poll_once(CFG)
         self.assertEqual(self.calls[0][1], "E1")
+
+    def test_subscribe_ignore_skips_listed_authors(self):
+        subscribe.fetch = self._fake_fetch
+        cfg = dict(CFG, subscribe_ignore=["dev"])
+        path = "repos/o/r/commits?sha=master&per_page=20"
+        self.responses[path] = (200, json.dumps([C1, C3]), "E1")
+        self.responses["repos/o/r/issues?state=all&sort=updated&per_page=20"] = (304, "", None)
+        self.assertEqual(subscribe.poll_once(cfg), 1)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "ghw")
+        text = ""
+        for name in os.listdir(inbox):
+            with open(os.path.join(inbox, name)) as f:
+                text += f.read()
+        self.assertIn("by other", text)
+        self.assertNotIn("by dev", text)
+        # the ignored commit still consumed the watermark
+        self.responses[path] = (200, json.dumps([C1, C3]), "E2")
+        self.assertEqual(subscribe.poll_once(cfg), 0)
+
+    def test_subscribe_ignore_matches_email_case_insensitively(self):
+        subscribe.fetch = self._fake_fetch
+        cfg = dict(CFG, subscribe_ignore=["DEV@EXAMPLE.COM"])
+        c_git = {"sha": "d" * 40, "html_url": "u8", "author": {"login": "other"},
+                 "commit": {"message": "git email matches",
+                            "author": {"name": "other", "email": "dev@example.com"}}}
+        c_plain = {"sha": "e" * 40, "html_url": "u9", "author": {"login": "other"},
+                   "commit": {"message": "no email on record"}}
+        self.responses["repos/o/r/commits?sha=master&per_page=20"] = (
+            200, json.dumps([c_git, c_plain]), "E1")
+        self.responses["repos/o/r/issues?state=all&sort=updated&per_page=20"] = (304, "", None)
+        self.assertEqual(subscribe.poll_once(cfg), 1)
+        inbox = os.path.join(os.environ["AC_STATE_DIR"], "inbox", "ghw")
+        text = ""
+        for name in os.listdir(inbox):
+            with open(os.path.join(inbox, name)) as f:
+                text += f.read()
+        self.assertIn("no email on record", text)
+        self.assertNotIn("git email matches", text)
 
 
 if __name__ == "__main__":

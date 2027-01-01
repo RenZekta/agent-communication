@@ -69,6 +69,22 @@ def _msg(entry, kind, eid, item, node):
             "thread_id": "gh:%s:%s" % (repo, kind), "to": entry.get("to", "")}
 
 
+def _author_ids(kind, item):
+    """Lowercased logins and emails an event can be attributed to. Commits
+    carry two authors: the GitHub account (author.login) and the git author
+    (commit.author.email), which may differ."""
+    ids = set()
+    author = (item.get("author") if kind == "commits" else item.get("user")) or {}
+    login = author.get("login") or ""
+    if login:
+        ids.add(login.lower())
+    emails = [author.get("email")]
+    if kind == "commits":
+        emails.append(((item.get("commit") or {}).get("author") or {}).get("email"))
+    ids.update(e.lower() for e in emails if e)
+    return ids
+
+
 def _haystack(kind, item):
     if kind == "commits":
         return (item.get("commit") or {}).get("message", "").lower()
@@ -127,6 +143,7 @@ def poll_once(cfg, quiet=True):
     st = util.read_json(_state_path(), {}) or {}
     node = cfg.get("node") or "node"
     subs = list(cfg.get("subscriptions") or [])
+    ignores = {str(x).lower() for x in cfg.get("subscribe_ignore") or [] if x}
     # sessions may declare their own subscriptions on their registry entry; a session
     # can already run gh itself, so self-declaration adds convenience, not reach
     for e in registry.all():
@@ -173,6 +190,8 @@ def poll_once(cfg, quiet=True):
             fresh = [(eid, it) for eid, it in fresh if "pull_request" not in it]
         fresh = [(eid, it) for eid, it in fresh if eid not in seen]
         for eid, it in fresh:
+            if ignores and _author_ids(kind, it) & ignores:
+                continue  # the subscriber's own activity, never announced
             if b.get("filter") and not _notified(repo, kind, it, b["filter"],
                                                  parent_cache):
                 continue  # observed but not announced; still consumes the watermark
