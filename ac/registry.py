@@ -19,7 +19,7 @@ def valid_key(key):
     return re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", key or "") is not None
 
 def label(key, text, watch=None, notes=None, share_with=None, wake=None, members=None,
-          subscriptions=None):
+          subscriptions=None, owner=None, model=None):
     if not valid_key(key):
         raise ValueError("bad session key: %r" % key)
     e = util.read_json(_p(key), {}) or {}
@@ -30,6 +30,11 @@ def label(key, text, watch=None, notes=None, share_with=None, wake=None, members
     if watch is not None: e["watching_for"] = watch
     if notes is not None: e["notes"] = notes
     if subscriptions is not None: e["subscriptions"] = subscriptions
+    # owner marks a subsession: a private session its owning lead alone can see
+    # and reach. model is metadata the owning harness acts on; the router never
+    # runs a model itself.
+    if owner is not None: e["owner"] = owner
+    if model is not None: e["model"] = model
     if members is not None:
         # a group fans out: traffic routed to this key is delivered to every
         # member (local key or key@node), recursively, cycles tolerated
@@ -89,3 +94,10 @@ def forget(key):
         return False
     os.remove(p)
     return True
+
+def subsessions(owner_key):
+    """The subsessions a key owns: entries whose owner matches. An empty
+    owner_key matches nothing (every plain session has no owner)."""
+    if not owner_key:
+        return []
+    return [e for e in all() if (e.get("owner") or "") == owner_key]

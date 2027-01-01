@@ -9,7 +9,8 @@ def cmd_label(a):
     if not key:
         sys.exit("need session key: --key K or AC_SESSION env (the session_id() seam)")
     e = registry.label(key, a.text, watch=a.watch, notes=a.notes,
-                       share_with=a.share_with, wake=a.wake, subscriptions=_sub_specs(a.subscribe))
+                       share_with=a.share_with, wake=a.wake, subscriptions=_sub_specs(a.subscribe),
+                       owner=a.owner, model=a.model)
     print("labeled %s @ %s" % (e["key"], e["updated"]))
 
 def _sub_specs(specs):
@@ -29,7 +30,10 @@ def _sub_specs(specs):
     return out
 
 def cmd_find(a):
-    for e in registry.find(since_days=a.since, match=a.match, key=a.key):
+    owner = getattr(a, "owner", None)
+    entries = (registry.subsessions(owner) if owner
+               else registry.find(since_days=a.since, match=a.match, key=a.key))
+    for e in entries:
         w = " [watch: %s]" % e["watching_for"] if e.get("watching_for") else ""
         print("%s | %s | %s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), w))
 
@@ -267,11 +271,14 @@ def main():
     s.add_argument("--key"); s.add_argument("--watch")
     s.add_argument("--notes"); s.add_argument("--share-with", action="append", help="CC: mail routed to this session is also delivered to these keys/addresses")
     s.add_argument("--wake", choices=["paste", "inbox", "relay", "headless"])
+    s.add_argument("--owner", help="mark this entry a subsession owned by the key: private to its owner")
+    s.add_argument("--model", help="subsession model metadata; the owning harness acts on it, the router does not")
     s.add_argument("--subscribe", action="append",
                    help="session-declared GitHub subscription, repo:kind[,kind...][;term,term...]; #N pins one thread; repeatable")
     s.set_defaults(fn=cmd_label)
     s = sub.add_parser("find", help="capped registry projections")
     s.add_argument("--since", type=int, help="days"); s.add_argument("--match"); s.add_argument("--key")
+    s.add_argument("--owner", help="list only the subsessions owned by this key")
     s.set_defaults(fn=cmd_find)
     s = sub.add_parser("prune")
     s.add_argument("--days", type=int, default=30); s.set_defaults(fn=cmd_prune)

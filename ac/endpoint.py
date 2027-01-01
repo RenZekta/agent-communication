@@ -68,6 +68,15 @@ def _tailnet_secret(cfg):
     return (os.environ.get("AC_TAILNET_SECRET")
             or (cfg.get("tailnet") or {}).get("secret") or None)
 
+def public_roster():
+    """Peer-facing roster rows. Subsessions are private to their owning lead
+    and are never published, so a peer never learns they exist."""
+    return sorted(
+        [dict({"key": e.get("key"), "label": e.get("label", "")},
+              **({"members": e["members"]} if e.get("members") else {}))
+         for e in registry.all() if not e.get("owner")],
+        key=lambda r: r["key"])
+
 def serve(bind="127.0.0.1", port=9310, config_path=None, quiet=False):
     import http.server
     cfg = config.load(config_path)
@@ -87,11 +96,7 @@ def serve(bind="127.0.0.1", port=9310, config_path=None, quiet=False):
 
         def do_GET(self):
             if self.path.rstrip("/") == "/roster":
-                rows = sorted(
-                    [dict({"key": e.get("key"), "label": e.get("label", "")},
-                          **({"members": e["members"]} if e.get("members") else {}))
-                     for e in registry.all()], key=lambda r: r["key"])
-                return self._reply(200, {"node": cfg.get("node"), "sessions": rows})
+                return self._reply(200, {"node": cfg.get("node"), "sessions": public_roster()})
             return self._reply(404, {"ok": False, "error": "unknown path"})
 
         def do_POST(self):

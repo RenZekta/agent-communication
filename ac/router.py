@@ -67,6 +67,19 @@ def handle_message(m, cfg, quiet=False, force=False):
            "subject": m.get("subject", "")}
     if action == "dispatch":
         reason, key = detail.split(":", 1)
+        # subsession privacy: a subsession is reachable only by its owning
+        # lead, so mail resolved to someone else's subsession is dropped as
+        # unroutable. No fallback delivery - the router agent must not see
+        # private sessions' mail either.
+        owner = (registry.get(addr.local_part(key)) or {}).get("owner")
+        if owner and addr.local_part(m.get("from_addr", "")) != owner:
+            rec["action"], rec["detail"] = "quarantine", "subsession-private:" + key
+            util.jsonl_append(_state("quarantine.jsonl"), rec)
+            mark_processed(m["msg_id"])
+            if not quiet:
+                print("[quarantine] %s :: %s (subsession-private)"
+                      % (m.get("from_addr"), (m.get("subject") or "")[:80]))
+            return rec
         targets = resolve_targets(key)
         threads.add_participant(m.get("thread_id"), m.get("from_addr", ""))
         for k in targets:
@@ -114,6 +127,8 @@ def handle_message(m, cfg, quiet=False, force=False):
 def registry_digest():
     lines = []
     for e in sorted(registry.all(), key=lambda x: x.get("key", "")):
+        if e.get("owner"):
+            continue  # subsessions are private to their owner; the router agent must not see them
         bits = [e.get("label", "")]
         if e.get("watching_for"): bits.append("watches=" + e["watching_for"])
         lines.append("  %s :: %s" % (e.get("key"), " | ".join(x for x in bits if x)))

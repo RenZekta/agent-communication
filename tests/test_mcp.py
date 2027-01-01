@@ -36,8 +36,8 @@ class MCP(unittest.TestCase):
     def test_tools_listed(self):
         names = {t["name"] for t in self.call("tools/list")["result"]["tools"]}
         self.assertEqual(names, {"ac_inbox", "ac_send", "ac_roster", "ac_describe",
-                                 "ac_watch", "ac_forget", "ac_threads", "ac_bind",
-                                 "ac_reclassify"})
+                                 "ac_watch", "ac_forget", "ac_subsession", "ac_threads",
+                                 "ac_bind", "ac_reclassify"})
 
     def test_send_dm_then_inbox_drain(self):
         text, err = self.tool("ac_send", {"to": "w1", "subject": "ping", "body": "work item"})
@@ -120,6 +120,17 @@ class MCP(unittest.TestCase):
         self.assertIsNone(registry.get("w1"))
         self.assertNotIn("T-9", threads.all_binds())
 
+    def test_ac_subsession_creates_owned_entry(self):
+        text, err = self.tool("ac_subsession", {"label": "worker", "model": "caldera"})
+        self.assertFalse(err)
+        self.assertIn("owner w1", text)
+        subs = registry.subsessions("w1")
+        self.assertEqual(len(subs), 1)
+        self.assertTrue(subs[0]["key"].startswith("sub-"))
+        self.assertEqual(subs[0]["label"], "worker")
+        self.assertEqual(subs[0]["model"], "caldera")
+        self.assertEqual(subs[0]["owner"], "w1")
+
     def test_router_duty_gated_to_router(self):
         # this server speaks as w1; make cfg point the router role elsewhere
         cfg = dict(self.cfg)
@@ -155,7 +166,7 @@ class MCP(unittest.TestCase):
         mcpd.serve(stdin=io.StringIO(inp), stdout=out, key="w1", cfg=self.cfg)
         resp = [json.loads(x) for x in out.getvalue().splitlines()]
         self.assertEqual([r["id"] for r in resp], [1, 2])
-        self.assertEqual(len(resp[1]["result"]["tools"]), 9)
+        self.assertEqual(len(resp[1]["result"]["tools"]), 10)
 
 if __name__ == "__main__":
     unittest.main()

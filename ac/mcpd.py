@@ -37,6 +37,8 @@ def _tools():
            "share_with": {"type": "array", "items": {"type": "string"}},
            "members": {"type": "array", "items": {"type": "string"}}}),
         t("ac_forget", "Forget this session's own address: removes the registry entry, its thread bindings, and its mailbox.", {}),
+        t("ac_subsession", "Create a private subsession you own: a new address that only you can see and reach, for a worker agent you run. Returns the new key. model is metadata for your harness; the router never runs a model.",
+          {"label": {"type": "string"}, "model": {"type": "string"}, "wake": {"type": "string"}}, ("label",)),
         t("ac_threads", "Show current thread bindings (router-agent duty).", {}),
         t("ac_bind", "Bind a thread id to a session key so future traffic routes directly (router-agent duty; only the configured router session may call this).",
           {"thread": {"type": "string"}, "key": {"type": "string"}}, ("thread", "key")),
@@ -100,6 +102,20 @@ def _call(name, args, key, cfg):
         return "updated %s: %s" % (e["key"], ", ".join(sorted(given)))
     if name == "ac_forget":
         return _capture(cli.cmd_forget, SimpleNamespace(key=key, config=cp))
+    if name == "ac_subsession":
+        if not key:
+            raise ValueError("ac_subsession needs the server's --key: it is the owning lead")
+        newkey = None
+        for _ in range(10):
+            cand = "sub-" + os.urandom(3).hex()
+            if not registry.get(cand):
+                newkey = cand
+                break
+        if not newkey:
+            raise ValueError("could not allocate a subsession key")
+        e = registry.label(newkey, args["label"], owner=key,
+                           model=args.get("model"), wake=args.get("wake"))
+        return "subsession %s created (owner %s, model %s)" % (newkey, key, e.get("model") or "-")
     if name == "ac_threads":
         binds = threads.all_binds()
         if not binds:

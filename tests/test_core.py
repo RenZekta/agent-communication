@@ -90,5 +90,28 @@ class Core(unittest.TestCase):
         rec = router.handle_message(msg(body="random stuff"), CFG, quiet=True)
         self.assertEqual(rec["action"], "quarantine")
 
+    def test_subsession_registry_fields(self):
+        registry.label("lead2", "the lead", wake="inbox")
+        registry.label("sub-x1", "worker", owner="lead2", model="caldera", wake="inbox")
+        e = registry.get("sub-x1")
+        self.assertEqual(e["owner"], "lead2")
+        self.assertEqual(e["model"], "caldera")
+        self.assertEqual([s["key"] for s in registry.subsessions("lead2")], ["sub-x1"])
+        self.assertEqual(registry.subsessions(""), [])
+        self.assertEqual(registry.subsessions("nobody"), [])
+
+    def test_subsession_private_to_owner(self):
+        registry.label("lead", "the lead", wake="inbox")
+        registry.label("sub-abc123", "worker", owner="lead", wake="inbox")
+        rec = router.handle_message({"from_addr": "lead@box", "to": "sub-abc123",
+                                     "subject": "task", "body": "do it"}, CFG, quiet=True)
+        self.assertEqual(rec["action"], "dispatch")
+        self.assertEqual(rec["detail"], "dm:sub-abc123")
+        # a stranger's DM to the subsession is dropped, never delivered
+        rec = router.handle_message({"from_addr": "stranger@box", "to": "sub-abc123",
+                                     "subject": "hi", "body": "let me in"}, CFG, quiet=True)
+        self.assertEqual(rec["action"], "quarantine")
+        self.assertIn("subsession-private", rec["detail"])
+
 if __name__ == "__main__":
     unittest.main()

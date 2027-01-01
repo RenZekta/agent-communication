@@ -45,6 +45,13 @@ class Tailnet(unittest.TestCase):
             "friend-box", CFG)
         self.assertTrue(r.get("duplicate"))
 
+    def test_public_roster_hides_subsessions(self):
+        registry.label("roster-pub", "public session")
+        registry.label("roster-sub", "private worker", owner="roster-pub")
+        keys = [r["key"] for r in endpoint.public_roster()]
+        self.assertIn("roster-pub", keys)
+        self.assertNotIn("roster-sub", keys)
+
 class SendSecret(unittest.TestCase):
     def setUp(self):
         self.saved_secret = os.environ.pop("AC_TAILNET_SECRET", None)
