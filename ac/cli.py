@@ -31,8 +31,7 @@ def _sub_specs(specs):
 def cmd_find(a):
     for e in registry.find(since_days=a.since, match=a.match, key=a.key):
         w = " [watch: %s]" % e["watching_for"] if e.get("watching_for") else ""
-    
-        print("%s | %s | %s%s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), h, w))
+        print("%s | %s | %s%s" % (e["key"], e.get("updated", "")[:10], e.get("label", ""), w))
 
 def cmd_prune(a):
     r = registry.prune(a.days)
