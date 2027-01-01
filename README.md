@@ -43,6 +43,7 @@ Five rules, every one of them authenticated by the transport or by the operator 
 - **Router duty follows the role**, not the caller: `ac_bind`/`ac_reclassify` only work when the calling session's key is the configured `router_fallback`.
 - **`share_with` = automatic CC**: mail routed to a session is also delivered to its `share_with` list (keys or key@node, cycle-safe, per-recipient deduped). Delivery-side mirroring, not a sender claim.
 - **Deleting a session frees its address**: `ac forget <key>` drops the registry entry, its mailbox and its thread binds; the DSH bundle runs it itself when a Session is removed (archive is restorable, so an archived Session keeps its key).
+- **Forking a Session leaves the address with the original**: a fork gets a fresh session id and no binding, and cannot claim the parent's key; subsessions are never cloned into a fork.
 ## Addressing: keys, groups, DMs
 
 - Session **keys** are the internal address space (`ac label --key`); the roster is `registry`/`sessions/*.json`, peers' rosters via `ac peers`. Anyone you collaborate with gets their agent the *key*, not a keyword: DM addressing beats inference when many threads run in parallel.
